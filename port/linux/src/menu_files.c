@@ -19,6 +19,8 @@ high-res HUD's are (hud_hires.c).
 
 #include "halo_menus.h"
 #include "hud_hires.h"
+#include "launchpad_art.h"
+#include "launchpad_bridge.h"
 #include "menu_files.h"
 #include "platform.h"
 #include "port_config.h"
@@ -1101,6 +1103,27 @@ void halo_menus_art_forget(void)
 	memset(art_filter, 0, sizeof(art_filter));
 }
 
+void halo_menus_art_invalidate_launchpad(void)
+{
+	long index;
+
+	launchpad_art_clear_cached_sources();
+	for (index = 0; index < art_count; index++)
+	{
+		if (art[index].png && strncmp(art[index].png, "launchpad:", 10) == 0)
+		{
+			if (art[index].texture)
+			{
+				xgpu_gl_texture_deleted(art[index].texture);
+				glDeleteTextures(1, &art[index].texture);
+				art[index].texture = 0;
+			}
+			art[index].failed = 0;
+			art[index].levels = 0;
+		}
+	}
+}
+
 unsigned int menu_art_texture(unsigned long data, unsigned long *levels)
 {
 	unsigned long bit = art_filter_bit(data);
@@ -1118,10 +1141,17 @@ unsigned int menu_art_texture(unsigned long data, unsigned long *levels)
 		return 0;
 	if (!art[index].texture)
 	{
-		unsigned long size = 0;
-		const unsigned char *png = file_data(art[index].png, &size);
+		if (strncmp(art[index].png, "launchpad:", 10) == 0)
+		{
+			art[index].texture = launchpad_art_texture(art[index].png + 10, &art[index].levels);
+		}
+		else
+		{
+			unsigned long size = 0;
+			const unsigned char *png = file_data(art[index].png, &size);
 
-		art[index].texture = png ? hud_hires_png_texture(png, size, &art[index].levels) : 0;
+			art[index].texture = png ? hud_hires_png_texture(png, size, &art[index].levels) : 0;
+		}
 		if (!art[index].texture)
 		{
 			platform_log("menus: could not draw %s", art[index].png);

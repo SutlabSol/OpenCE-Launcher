@@ -127,6 +127,14 @@ const char *platform_data_root(void)
 			if (!has_maps(root))
 				platform_log("no maps/ folder found; set paths.data in config.toml to the folder that holds maps/");
 		}
+#if !defined(HALO_ANDROID) && !defined(HALO_WEB)
+		if (*environment && !has_maps(root) && !halo_server_mode())
+		{
+			platform_offer_game_data(root);
+			if (!has_maps(root))
+				platform_log("no maps/ folder found; set paths.data in config.toml to the folder that holds maps/");
+		}
+#endif
 		trim_separators(root);
 		platform_log("data root: %s (the game's log: debug.txt there)", root);
 	}

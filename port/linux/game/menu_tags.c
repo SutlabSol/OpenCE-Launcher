@@ -50,7 +50,9 @@ menu gets FRIENDLY FIRE too.
 #include "game/game_engine.h"
 #include "game_modes.h"
 #include "menu_switch.h"
+#include "launchpad_mode.h"
 
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -420,6 +422,10 @@ static char const *const port_function_names[] =
 	"port map vote open", "port map vote choose",
 	"port controller clear", "port controller cancel",
 	"port team red", "port team blue",
+	"port launchpad xbox", "port launchpad opence", "port launchpad spv3",
+	"port return to launchpad",
+	"port setup open", "port setup pick xiso", "port setup pick spv3 zip",
+	"port setup pick spv3 folder", "port setup start", "port setup back",
 };
 
 /* the PC version's game data functions that the Xbox's have not, from
@@ -456,6 +462,7 @@ static char const *const port_game_data_input_names[] =
 	"port map vote update",
 	/* (HDR Calibration's patterns, drawn by the renderer) */
 	"port hdr calibration",
+	"port launchpad update", "port setup update", "port setup text",
 };
 
 static struct
@@ -2676,6 +2683,52 @@ static boolean menus_language_maps(void)
 	return FALSE;
 }
 
+static void launchpad_push_haloce_bitmap(
+	char const *tag_name,
+	short bitmap_index,
+	int is_logo)
+{
+	extern void *_texture_cache_bitmap_get_hardware_format(struct bitmap_data *bitmap, boolean block, boolean load);
+	long tag_index = tag_loaded(BITMAP_GROUP_TAG, tag_name);
+	struct bitmap_group *group;
+	struct bitmap_data *bitmap;
+	void *hw;
+	unsigned long data_addr = 0;
+	unsigned char const *px = NULL;
+	unsigned long mip0_sz;
+	unsigned long size;
+
+	if (tag_index == NONE)
+		return;
+	group = bitmap_group_get(tag_index);
+	if (!group || bitmap_index < 0 || bitmap_index >= group->bitmaps.count)
+		return;
+	bitmap = (struct bitmap_data *)group->bitmaps.address + bitmap_index;
+	hw = _texture_cache_bitmap_get_hardware_format(bitmap, TRUE, TRUE);
+	if (hw)
+		data_addr = ((unsigned long const *)hw)[1];
+	if (data_addr)
+		px = (unsigned char const *)(uintptr_t)(data_addr >= 0x40000000UL ? data_addr : (data_addr | 0x80000000UL));
+	else if (bitmap->base_address)
+		px = (unsigned char const *)bitmap->base_address;
+	if (!px || bitmap->width <= 0 || bitmap->height <= 0)
+		return;
+	if (bitmap->format == 14) /* DXT1 */
+		mip0_sz = (unsigned long)((bitmap->width + 3) / 4) * (unsigned long)((bitmap->height + 3) / 4) * 8UL;
+	else if (bitmap->format == 15 || bitmap->format == 16) /* DXT3 / DXT5 */
+		mip0_sz = (unsigned long)((bitmap->width + 3) / 4) * (unsigned long)((bitmap->height + 3) / 4) * 16UL;
+	else if (bitmap->format == 10 || bitmap->format == 11) /* X8R8G8B8 / A8R8G8B8 */
+		mip0_sz = (unsigned long)bitmap->width * (unsigned long)bitmap->height * 4UL;
+	else
+		mip0_sz = (unsigned long)bitmap->width * (unsigned long)bitmap->height * 2UL;
+	size = bitmap->pixels_size > 0 ? (unsigned long)bitmap->pixels_size : mip0_sz;
+	if (size < mip0_sz && !data_addr)
+		return;
+	launchpad_art_set_haloce_bitmap(is_logo, px, size,
+		(unsigned long)bitmap->width, (unsigned long)bitmap->height,
+		bitmap->format, TEST_FLAG(bitmap->flags, 3));
+}
+
 void menu_tags_loaded(
 	char const *map_name)
 {
@@ -2688,6 +2741,13 @@ void menu_tags_loaded(
 	boolean campaign = game_map && full_screen_campaign_map();
 	boolean coop = game_map && network_coop_campaign_map();
 	boolean pc_menus = menu_switch_pc_for_map(!game_map);
+
+	if (!game_map)
+	{
+		launchpad_push_haloce_bitmap("ui\\shell\\main_menu\\halo_logo", 0, 1);
+		launchpad_push_haloce_bitmap("ui\\shell\\bitmaps\\sp_levels", 1, 0);
+		halo_menus_art_invalidate_launchpad();
+	}
 
 	/* MCC owns its pause menus and uses these native Settings screens.
 	Do not patch embedded MCC campaign widgets. */
@@ -2897,11 +2957,15 @@ char const *pc_menus_root_name(
 	return menu_tags_main_menu_name();
 }
 
-/* the main menu's screen: the PC version's, when they are there, else the
-Xbox's */
+/* the main menu's screen: Launchpad when active, else the PC version's, else the Xbox's */
 char const *menu_tags_main_menu_name(
 	void)
 {
+	if (menu_tags.loaded && launchpad_is_at_screen() &&
+		tag_loaded(UI_WIDGET_DEFINITION_TAG, "pc\\main_menu\\launchpad\\screen") != NONE)
+	{
+		return "pc\\main_menu\\launchpad\\screen";
+	}
 	return menu_tags.loaded && menu_tags.root[0] ? menu_tags.root : "ui\\shell\\main_menu\\main_menu";
 }
 

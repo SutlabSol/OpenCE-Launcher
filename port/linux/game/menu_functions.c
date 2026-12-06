@@ -118,7 +118,10 @@ their handlers open opens.
 #include "../src/steam_screen.h" /* port: the Steam Workshop screen, port/linux/src/steam_screen.c */
 #include "../src/workshop_authors.h"
 #include "text_filter.h"
+#include "launchpad_mode.h"
+#include "../src/spv3_extractor.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <xtl.h>
@@ -9389,6 +9392,402 @@ static void hide_row_arrows(struct widget_instance *list)
 
 #include "custom_edition_menu_gamepad.inl"
 
+/* (the platform layer's, Launchpad & Setup) */
+char const *platform_data_root(void);
+
+static struct
+{
+	struct spv3_extract_plan plan;
+	boolean found;
+	boolean need_rescan_on_done;
+	char status_note[128];
+} lp_setup_ui;
+
+static void lp_format_bar(char *out, size_t cap, int pct)
+{
+	int filled = (pct * 24 + 50) / 100;
+	int i;
+	size_t pos = 0;
+
+	if (filled < 0) filled = 0;
+	if (filled > 24) filled = 24;
+	out[pos++] = '[';
+	for (i = 0; i < 24 && pos + 3 < cap; i++)
+		out[pos++] = (i < filled) ? '=' : '-';
+	out[pos++] = ']';
+	out[pos] = '\0';
+}
+
+static void lp_shorten_path(char const *path, char *out, size_t cap, size_t max_chars)
+{
+	size_t len;
+
+	if (!out || cap == 0)
+		return;
+	if (!path || !path[0])
+	{
+		snprintf(out, cap, "-");
+		return;
+	}
+	len = strlen(path);
+	if (len <= max_chars || max_chars < 12)
+	{
+		snprintf(out, cap, "%s", path);
+		return;
+	}
+	if (((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')) &&
+		path[1] == ':' && (path[2] == '\\' || path[2] == '/'))
+	{
+		size_t tail = max_chars - 6;
+		snprintf(out, cap, "%c:%c...%s", path[0], path[2], path + (len - tail));
+	}
+	else
+	{
+		size_t tail = max_chars - 3;
+		snprintf(out, cap, "...%s", path + (len - tail));
+	}
+}
+
+static void lp_sync_button_bar(struct widget_instance *list)
+{
+	struct widget_instance *bar = named(list, "button_bar", 0);
+	boolean bar_focused;
+	struct widget_instance *child;
+
+	if (!bar)
+		return;
+	bar_focused = (list->focused_child == bar);
+	for (child = bar->child; child; child = child->next)
+	{
+		if (child->animation.number_of_sprite_frames == 2)
+			child->animation.current_frame_index = (bar_focused && child == bar->focused_child) ? 1 : 0;
+	}
+}
+
+static void launchpad_ui_update(struct widget_instance *list)
+{
+	static struct widget_instance *last_list = NULL;
+	static int settle_frames = 0;
+	static unsigned long last_probe = 0;
+	static int last_xbox = -1;
+	static int last_spv3 = -1;
+	unsigned long now = system_milliseconds();
+
+	if (list != last_list)
+	{
+		struct widget_instance *opence = named(list, "card_opence", 0);
+
+		last_list = list;
+		settle_frames = 8;
+		if (opence)
+		{
+			list->focused_child = opence;
+			list->parameters.list.selected_index = 1;
+		}
+	}
+	if (settle_frames > 0)
+	{
+		struct widget_instance *opence = named(list, "card_opence", 0);
+
+		settle_frames--;
+		if (opence)
+		{
+			list->focused_child = opence;
+			list->parameters.list.selected_index = 1;
+		}
+	}
+	lp_sync_button_bar(list);
+	if (!last_probe || now - last_probe > 1000)
+	{
+		char const *root = platform_data_root();
+		int xbox_now = platform_has_xbox_maps(root);
+		int spv3_now = platform_has_spv3_maps(root, NULL, 0);
+
+		last_probe = now | 1;
+		if (last_xbox >= 0 && (xbox_now != last_xbox || spv3_now != last_spv3))
+			halo_menus_art_invalidate_launchpad();
+		last_xbox = xbox_now;
+		last_spv3 = spv3_now;
+	}
+}
+
+static boolean lp_setup_probe_auto(void)
+{
+	char src[512];
+	char dst[512];
+
+	memset(&lp_setup_ui.plan, 0, sizeof(lp_setup_ui.plan));
+	spv3_extract_default_dest_dir(dst, sizeof(dst));
+	if (spv3_extract_find_installer(src, sizeof(src)))
+	{
+		lp_setup_ui.found = TRUE;
+		return spv3_extract_probe(src, dst, &lp_setup_ui.plan) != 0;
+	}
+	lp_setup_ui.found = FALSE;
+	return FALSE;
+}
+
+static boolean lp_setup_open(void)
+{
+	spv3_extract_reset();
+	platform_extract_xbox_iso_reset();
+	lp_setup_ui.need_rescan_on_done = FALSE;
+	lp_setup_ui.status_note[0] = '\0';
+	lp_setup_probe_auto();
+	return TRUE;
+}
+
+static boolean lp_setup_pick_xiso(void)
+{
+	struct platform_xiso_progress xp;
+	char picked[512];
+	char const *root = platform_data_root();
+
+	platform_extract_xbox_iso_poll(&xp);
+	if (xp.state == 1)
+		return TRUE;
+	if (!platform_pick_file("Xbox Disc Image", "iso;xiso", root, picked, sizeof(picked)))
+		return TRUE;
+	platform_extract_xbox_iso_reset();
+	if (platform_extract_xbox_iso_start(picked, root))
+		snprintf(lp_setup_ui.status_note, sizeof(lp_setup_ui.status_note), "Extracting Xbox .ISO...");
+	else
+		snprintf(lp_setup_ui.status_note, sizeof(lp_setup_ui.status_note), "Could not start Xbox .ISO extraction.");
+	return TRUE;
+}
+
+static boolean lp_setup_pick_spv3_zip(void)
+{
+	struct spv3_extract_progress p;
+	char picked[512];
+	char dst[512];
+
+	spv3_extract_poll(&p);
+	if (p.state == SPV3_EXTRACT_RUNNING)
+		return TRUE;
+	if (!platform_pick_file("SPV3 Archive", "zip", platform_data_root(), picked, sizeof(picked)))
+		return TRUE;
+	spv3_extract_set_source_dir(picked);
+	spv3_extract_default_dest_dir(dst, sizeof(dst));
+	lp_setup_ui.found = TRUE;
+	lp_setup_ui.status_note[0] = '\0';
+	spv3_extract_probe(picked, dst, &lp_setup_ui.plan);
+	return TRUE;
+}
+
+static boolean lp_setup_pick_spv3_folder(void)
+{
+	struct spv3_extract_progress p;
+	char picked[512];
+	char dst[512];
+
+	spv3_extract_poll(&p);
+	if (p.state == SPV3_EXTRACT_RUNNING)
+		return TRUE;
+	if (!platform_pick_folder(platform_data_root(), picked, sizeof(picked)))
+		return TRUE;
+	spv3_extract_set_source_dir(picked);
+	spv3_extract_default_dest_dir(dst, sizeof(dst));
+	lp_setup_ui.found = TRUE;
+	lp_setup_ui.status_note[0] = '\0';
+	spv3_extract_probe(picked, dst, &lp_setup_ui.plan);
+	return TRUE;
+}
+
+static boolean lp_setup_start(struct widget_instance *widget, boolean *widget_deleted)
+{
+	struct spv3_extract_progress p;
+	char const *root = platform_data_root();
+
+	spv3_extract_poll(&p);
+	if (p.state == SPV3_EXTRACT_RUNNING)
+	{
+		spv3_extract_cancel();
+		return TRUE;
+	}
+	if (lp_setup_ui.plan.valid && !lp_setup_ui.plan.insufficient_space &&
+		(lp_setup_ui.plan.source_is_existing || lp_setup_ui.plan.remaining_count > 0))
+	{
+		lp_setup_ui.need_rescan_on_done = TRUE;
+		spv3_extract_start(&lp_setup_ui.plan);
+		return TRUE;
+	}
+	if (platform_has_spv3_maps(root, NULL, 0))
+	{
+		ui_widget_port_go_back(widget);
+		*widget_deleted = TRUE;
+		launchpad_select_title(_launchpad_title_spv3);
+		return TRUE;
+	}
+	return TRUE;
+}
+
+static boolean lp_setup_back(struct widget_instance *widget, boolean *widget_deleted)
+{
+	struct spv3_extract_progress p;
+
+	spv3_extract_poll(&p);
+	if (p.state == SPV3_EXTRACT_RUNNING)
+	{
+		spv3_extract_cancel();
+		return TRUE;
+	}
+	halo_menus_art_invalidate_launchpad();
+	ui_widget_port_go_back(widget);
+	*widget_deleted = TRUE;
+	return TRUE;
+}
+
+static void lp_setup_update(struct widget_instance *screen)
+{
+	struct spv3_extract_progress sp;
+	struct platform_xiso_progress xp;
+	struct widget_instance *action = named(screen, "action", 0);
+	struct widget_instance *pick_xiso = named(screen, "pick_xiso", 0);
+	struct widget_instance *pick_zip = named(screen, "pick_spv3_zip", 0);
+	struct widget_instance *pick_dir = named(screen, "pick_spv3_dir", 0);
+	struct widget_instance *done_btn = named(screen, "done", 0);
+	boolean busy;
+	char const *root = platform_data_root();
+
+	spv3_extract_poll(&sp);
+	platform_extract_xbox_iso_poll(&xp);
+	busy = (sp.state == SPV3_EXTRACT_RUNNING || xp.state == 1);
+	if (sp.state == SPV3_EXTRACT_DONE && lp_setup_ui.need_rescan_on_done)
+	{
+		lp_setup_ui.need_rescan_on_done = FALSE;
+		halo_menus_art_invalidate_launchpad();
+		snprintf(lp_setup_ui.status_note, sizeof(lp_setup_ui.status_note),
+			lp_setup_ui.plan.source_is_existing ? "Existing SPV3 folder linked!" : "SPV3 extracted cleanly!");
+	}
+	if (xp.state == 2)
+	{
+		halo_menus_art_invalidate_launchpad();
+		snprintf(lp_setup_ui.status_note, sizeof(lp_setup_ui.status_note), "Xbox maps extracted cleanly!");
+	}
+	if (action)
+	{
+		action->visible = !busy || (sp.state == SPV3_EXTRACT_RUNNING);
+		if (sp.state == SPV3_EXTRACT_RUNNING)
+			text_set(action, L"CANCEL");
+		else if (lp_setup_ui.plan.valid && lp_setup_ui.plan.source_is_existing)
+			text_set(action, L"LINK SPV3");
+		else if (lp_setup_ui.plan.valid && !lp_setup_ui.plan.insufficient_space &&
+			lp_setup_ui.plan.remaining_count > 0)
+			text_set(action, L"EXTRACT SPV3");
+		else if (platform_has_spv3_maps(root, NULL, 0))
+			text_set(action, L"LAUNCH SPV3");
+		else
+			text_set(action, L"NO SOURCE");
+	}
+	if (pick_xiso) pick_xiso->visible = !busy;
+	if (pick_zip) pick_zip->visible = !busy;
+	if (pick_dir) pick_dir->visible = !busy;
+	if (done_btn)
+		text_set(done_btn, sp.state == SPV3_EXTRACT_RUNNING ? L"CANCEL" : L"BACK");
+}
+
+static void lp_setup_text(struct widget_instance *widget)
+{
+	struct spv3_extract_progress sp;
+	struct platform_xiso_progress xp;
+	char buf[1024];
+	wchar_t wide[1024];
+	char src_short[80];
+	char dst_short[80];
+	char bar[32];
+	char spv3_dir[512];
+	char const *root = platform_data_root();
+	int xbox_ok = platform_has_xbox_maps(root);
+	int spv3_ok = platform_has_spv3_maps(root, spv3_dir, (int)sizeof(spv3_dir));
+
+	spv3_extract_poll(&sp);
+	platform_extract_xbox_iso_poll(&xp);
+	if (xp.state == 1)
+	{
+		int pct = xp.total ? (int)((xp.done * 100ULL) / xp.total) : 0;
+		lp_format_bar(bar, sizeof(bar), pct);
+		lp_shorten_path(xp.image, src_short, sizeof(src_short), 52);
+		snprintf(buf, sizeof(buf),
+			"EXTRACTING XBOX HALO MAPS (.ISO)\n"
+			"  Source:   %s\n"
+			"  Progress: %s %d%% (%llu / %llu MB)\n"
+			"  File:     %s",
+			src_short, bar, pct, xp.done >> 20, xp.total >> 20,
+			xp.current_file[0] ? xp.current_file : "-");
+	}
+	else if (sp.state == SPV3_EXTRACT_RUNNING || sp.state == SPV3_EXTRACT_ERROR)
+	{
+		int pct = sp.bytes_total ? (int)((sp.bytes_done * 100ULL) / sp.bytes_total) : 0;
+		lp_format_bar(bar, sizeof(bar), pct);
+		lp_shorten_path(sp.source_data_dir, src_short, sizeof(src_short), 52);
+		lp_shorten_path(sp.dest_spv3_dir, dst_short, sizeof(dst_short), 52);
+		snprintf(buf, sizeof(buf),
+			"SPV3 IMPORTER\n"
+			"  Source:   %s\n"
+			"  Target:   %s\n"
+			"  Progress: %s %d%% (%d/%d files, %.2f / %.2f GB)\n"
+			"  Status:   %s",
+			src_short, dst_short, bar, pct, sp.files_done, sp.files_total,
+			(double)sp.bytes_done / 1073741824.0, (double)sp.bytes_total / 1073741824.0,
+			sp.state == SPV3_EXTRACT_ERROR ? sp.error_message : sp.current_status);
+	}
+	else
+	{
+		lp_shorten_path(root, dst_short, sizeof(dst_short), 48);
+		if (lp_setup_ui.plan.valid && lp_setup_ui.plan.source_is_existing)
+		{
+			lp_shorten_path(lp_setup_ui.plan.source_data_dir, src_short, sizeof(src_short), 48);
+			snprintf(buf, sizeof(buf),
+				"ORIGINAL XBOX / OPENCE: %s\n"
+				"HALO SPV3: %s\n\n"
+				"SELECTED EXISTING SPV3 INSTALL:\n"
+				"  Folder: %s\n"
+				"  Maps:   %d .yelo + bitmaps/sounds/loc\n\n"
+				"Click LINK SPV3 to save paths.spv3 without copying 11 GB.\n%s",
+				xbox_ok ? "READY" : "NOT INSTALLED",
+				spv3_ok ? "READY" : "READY TO LINK",
+				src_short, lp_setup_ui.plan.maps_count,
+				lp_setup_ui.status_note);
+		}
+		else if (lp_setup_ui.plan.valid)
+		{
+			lp_shorten_path(lp_setup_ui.plan.source_data_dir, src_short, sizeof(src_short), 48);
+			snprintf(buf, sizeof(buf),
+				"ORIGINAL XBOX / OPENCE: %s\n"
+				"HALO SPV3: %s\n\n"
+				"SPV3 INSTALLER PLAN:\n"
+				"  Source:    %s\n"
+				"  Contents:  %d maps + %d shared + %d Bink + %d Lua\n"
+				"  Remaining: %d files (%.2f GB / %.1f GB free)\n\n%s",
+				xbox_ok ? "READY" : "NOT INSTALLED",
+				spv3_ok ? "READY" : "NOT INSTALLED",
+				src_short, lp_setup_ui.plan.maps_count, lp_setup_ui.plan.resources_count,
+				lp_setup_ui.plan.bink_count, lp_setup_ui.plan.lua_count,
+				lp_setup_ui.plan.remaining_count,
+				(double)lp_setup_ui.plan.remaining_bytes / 1073741824.0,
+				(double)lp_setup_ui.plan.disk_free_bytes / 1073741824.0,
+				lp_setup_ui.status_note);
+		}
+		else
+		{
+			lp_shorten_path(spv3_ok ? spv3_dir : "-", src_short, sizeof(src_short), 48);
+			snprintf(buf, sizeof(buf),
+				"DATA ROOT: %s\n"
+				"ORIGINAL XBOX / OPENCE: %s\n"
+				"HALO SPV3: %s (%s)\n\n"
+				"Pick an Xbox Halo .ISO to extract maps/, an SPV3 .ZIP or unpacked\n"
+				"installer folder, or pick an already-installed SPV3 folder.\n%s",
+				dst_short,
+				xbox_ok ? "READY" : "NOT INSTALLED",
+				spv3_ok ? "READY" : "NOT INSTALLED", src_short,
+				lp_setup_ui.plan.error_message[0] ? lp_setup_ui.plan.error_message : lp_setup_ui.status_note);
+		}
+	}
+	mods_wide_text(buf, wide, NUMBEROF(wide));
+	text_set_length(widget, wide, NUMBEROF(wide));
+}
+
 /* ---------- public code */
 
 boolean pc_menu_event_function_invoke(
@@ -9891,6 +10290,58 @@ boolean pc_menu_event_function_invoke(
 			ui_widget_port_go_back(widget);
 			*widget_deleted = TRUE;
 		}
+		else if (!strcmp(name, "port launchpad xbox"))
+		{
+			ui_play_audio_feedback_sound(SOUND_FORWARD);
+			launchpad_select_title(_launchpad_title_xbox);
+		}
+		else if (!strcmp(name, "port launchpad opence"))
+		{
+			ui_play_audio_feedback_sound(SOUND_FORWARD);
+			launchpad_select_title(_launchpad_title_opence);
+		}
+		else if (!strcmp(name, "port launchpad spv3"))
+		{
+			if (platform_has_spv3_maps(platform_data_root(), NULL, 0))
+			{
+				ui_play_audio_feedback_sound(SOUND_FORWARD);
+				launchpad_select_title(_launchpad_title_spv3);
+			}
+			else
+			{
+				lp_setup_open();
+				return ui_widget_port_open(widget, "pc\\main_menu\\setup\\screen", widget_deleted);
+			}
+		}
+		else if (!strcmp(name, "port return to launchpad"))
+		{
+			ui_play_audio_feedback_sound(SOUND_BACK);
+			launchpad_return_to_screen();
+		}
+		else if (!strcmp(name, "port setup open"))
+		{
+			return lp_setup_open();
+		}
+		else if (!strcmp(name, "port setup pick xiso"))
+		{
+			return lp_setup_pick_xiso();
+		}
+		else if (!strcmp(name, "port setup pick spv3 zip"))
+		{
+			return lp_setup_pick_spv3_zip();
+		}
+		else if (!strcmp(name, "port setup pick spv3 folder"))
+		{
+			return lp_setup_pick_spv3_folder();
+		}
+		else if (!strcmp(name, "port setup start"))
+		{
+			return lp_setup_start(widget, widget_deleted);
+		}
+		else if (!strcmp(name, "port setup back"))
+		{
+			return lp_setup_back(widget, widget_deleted);
+		}
 		return TRUE;
 	}
 }
@@ -10008,6 +10459,12 @@ void pc_menu_game_data_function_invoke(
 		coop_friendly_fire_text(widget);
 	else if (!strcmp(name, "port playlist edit desc"))
 		playlist_edit_description(widget);
+	else if (!strcmp(name, "port launchpad update"))
+		launchpad_ui_update(widget);
+	else if (!strcmp(name, "port setup update"))
+		lp_setup_update(widget);
+	else if (!strcmp(name, "port setup text"))
+		lp_setup_text(widget);
 }
 /* port: a Custom Edition map's own New Game screen names Halo PC's functions
 26 (the list's start) and 46 or 52 (its update): the menus' map list runs for it */

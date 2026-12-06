@@ -238,6 +238,9 @@ static const struct config_setting config_settings[] =
 		"have no server browser, internet play or the port's settings screens.\n"
 		"Video Setup's MAIN MENU sets it, and Y (Tab) on the Xbox's main menu\n"
 		"sets \"pc\"; the menus switch at the main menu." },
+	{ "display.startup_screen", _config_string, "\"launchpad\"", "HALO_STARTUP_SCREEN", _environment_value, _platform_all,
+		"Initial frontend: \"launchpad\" (title selector), \"xbox\" (Original Xbox\n"
+		"menus), \"opence\" (OpenCE PC menus), or \"spv3\" (SPV3 UI)." },
 	{ "display.menu_language", _config_string, "\"maps\"", "HALO_MENU_LANGUAGE", _environment_value, _platform_all,
 		"The PC menus' language: \"maps\" for the language of the Custom Edition\n"
 		"whose loc.map is in custom_maps (as that edition shows them; English\n"
@@ -706,6 +709,10 @@ static const struct config_setting config_settings[] =
 		"Workshop items. Empty uses automatic discovery: Windows registry, Linux\n"
 		"Steam/XDG hints, usual folders and their libraries. Windows paths use single\n"
 		"quotes: 'D:\\Steam'." },
+	{ "paths.spv3", _config_string, "\"\"", "HALO_SPV3_PATH", _environment_value, _platform_all,
+		"Folder holding SPV3 .yelo maps and bitmaps.map/sounds.map/loc.map\n"
+		"(an extracted spv3_maps/ library or an existing SPV3 install); empty\n"
+		"looks in spv3_maps next to the data root." },
 	{ "game.mcc_campaigns", _config_boolean, "true", "HALO_MCC_CAMPAIGNS", _environment_value, _platform_all,
 		"Use explicit MCC campaign manifests for mission discovery, ordering and\n"
 		"progression. Reopen the map list after changing this." },
@@ -2248,6 +2255,7 @@ static const struct
 	{ "display.hud_button_style_ps", { "ps_classic", "ps_gems", "ps_dark_gems", "ps_modern", NULL }, NULL },
 	{ "display.hud_button_style_switch", { "switch_classic", "switch_gems", "switch_modern", NULL }, NULL },
 	{ "display.menus", { "pc", "xbox", NULL }, NULL },
+	{ "display.startup_screen", { "launchpad", "xbox", "opence", "spv3", NULL }, NULL },
 	{ "display.player_names", { "all", "allies", "enemies", "none", NULL }, NULL },
 	{ "display.scoreboard_team_layout", { "teams", "score", NULL }, NULL },
 	{ "display.chat_style", { "colors", "white", NULL }, NULL },
