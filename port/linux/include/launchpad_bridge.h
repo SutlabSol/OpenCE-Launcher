@@ -30,6 +30,8 @@ struct platform_xiso_progress
 /* Installation discovery helpers (safe on all platforms). */
 int platform_has_xbox_maps(const char *data_root);
 int platform_has_spv3_maps(const char *data_root, char *resolved_dir, int cap);
+int platform_delete_spv3_maps(const char *data_root, char *note_out, int note_cap);
+int platform_delete_xbox_maps(const char *data_root, char *note_out, int note_cap);
 
 /* Desktop native file/folder pickers and background Xbox ISO extractor. */
 int platform_pick_file(const char *filter_name, const char *filter_ext,
@@ -43,8 +45,8 @@ void platform_extract_xbox_iso_reset(void);
 int launchpad_pre_run(const char *destination, int *chosen_title_out);
 int launchpad_pre_initial_title(void);
 
-/* Cache-bitmap bridge and GL texture cache invalidation (launchpad_art.c / menu_files.c). */
-void launchpad_art_set_haloce_bitmap(int is_logo, const unsigned char *data,
+/* Cache-bitmap bridge (slot_kind: 0=opence bg, 1=xbox logo, 2=xbox bg) and GL cache reset. */
+void launchpad_art_set_haloce_bitmap(int slot_kind, const unsigned char *data,
 	unsigned long size, unsigned long width, unsigned long height, int format, int swizzled);
 void launchpad_art_clear_cached_sources(void);
 void halo_menus_art_invalidate_launchpad(void);

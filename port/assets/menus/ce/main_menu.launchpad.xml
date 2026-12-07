@@ -98,24 +98,24 @@
 		<child widget="main_menu/setup/list"/>
 	</widget>
 	<widget name="main_menu/setup/list" type="column_list" width="640" height="480" flags="pass_unhandled_to_focused_child up_down_tabs_children">
-		<child widget="main_menu/setup/action" x="256" y="376"/>
+		<child widget="main_menu/setup/action_bar" y="376"/>
 		<child widget="main_menu/setup/button_bar" y="414"/>
 	</widget>
-	<widget name="main_menu/setup/title" type="text" controller="1" left="35" top="11" width="560" height="59" text="CONTENT SETUP &amp; IMPORTER" font="ui\large_ui" color="#FFFFFFFF" text_x="13" text_y="16">
+	<widget name="main_menu/setup/title" type="text" controller="1" left="35" top="11" width="560" height="59" font="ui\large_ui" color="#FFFFFFFF" text_x="13" text_y="16">
 	</widget>
 	<widget name="main_menu/setup/description" type="text" controller="1" width="576" height="280" font="ui\small_ui" color="#FFFFFFFF" text_flags="no_focus_test">
 		<data input="port setup text"/>
 	</widget>
-	<widget name="main_menu/setup/button_bar" type="column_list" width="640" height="28" flags="pass_unhandled_to_focused_child left_right_tabs_items">
-		<child widget="main_menu/setup/pick_xiso" x="24" y="1"/>
-		<child widget="main_menu/setup/pick_spv3_zip" x="180" y="1"/>
-		<child widget="main_menu/setup/pick_spv3_dir" x="336" y="1"/>
-		<child widget="main_menu/setup/done" x="492" y="1"/>
+	<widget name="main_menu/setup/action_bar" type="column_list" width="640" height="28" flags="pass_unhandled_to_focused_child left_right_tabs_items">
+		<child widget="main_menu/setup/delete_xbox" x="116" y="1"/>
+		<child widget="main_menu/setup/action" x="256" y="1"/>
+		<child widget="main_menu/setup/delete_spv3" x="396" y="1"/>
 	</widget>
-	<widget name="main_menu/setup/pick_xiso" type="text" width="128" height="24" bitmap="bitmaps/text_button_background" text="XBOX .ISO" font="ui\small_ui" color="#FFFFFFFF" align="center" text_y="2">
-		<on event="a" run="port setup pick xiso"/>
-		<on event="start" run="port setup pick xiso"/>
-		<on event="left_mouse" run="mouse emit accept event"/>
+	<widget name="main_menu/setup/button_bar" type="column_list" width="640" height="28" flags="pass_unhandled_to_focused_child left_right_tabs_items">
+		<child widget="main_menu/setup/pick_spv3_zip" x="88" y="1"/>
+		<child widget="main_menu/setup/pick_spv3_dir" x="256" y="1"/>
+		<child widget="main_menu/setup/done_setup" x="256" y="1"/>
+		<child widget="main_menu/setup/done" x="424" y="1"/>
 	</widget>
 	<widget name="main_menu/setup/pick_spv3_zip" type="text" width="128" height="24" bitmap="bitmaps/text_button_background" text="SPV3 .ZIP" font="ui\small_ui" color="#FFFFFFFF" align="center" text_y="2">
 		<on event="a" run="port setup pick spv3 zip"/>
@@ -127,12 +127,27 @@
 		<on event="start" run="port setup pick spv3 folder"/>
 		<on event="left_mouse" run="mouse emit accept event"/>
 	</widget>
-	<widget name="main_menu/setup/action" type="text" width="128" height="24" bitmap="bitmaps/text_button_background" text="SPV3 READY" font="ui\small_ui" color="#FFFFFFFF" align="center" text_y="2">
+	<widget name="main_menu/setup/delete_xbox" type="text" width="128" height="24" bitmap="bitmaps/text_button_background" font="ui\small_ui" color="#FFFFFFFF" align="center" text_y="2">
+		<on event="a" run="port setup delete xbox"/>
+		<on event="start" run="port setup delete xbox"/>
+		<on event="left_mouse" run="mouse emit accept event"/>
+	</widget>
+	<widget name="main_menu/setup/action" type="text" width="128" height="24" bitmap="bitmaps/text_button_background" font="ui\small_ui" color="#FFFFFFFF" align="center" text_y="2">
 		<on event="a" run="port setup start"/>
 		<on event="start" run="port setup start"/>
 		<on event="left_mouse" run="mouse emit accept event"/>
 	</widget>
-	<widget name="main_menu/setup/done" type="text" width="128" height="24" bitmap="bitmaps/text_button_background" text="BACK" font="ui\small_ui" color="#FFFFFFFF" align="center" text_y="2">
+	<widget name="main_menu/setup/delete_spv3" type="text" width="128" height="24" bitmap="bitmaps/text_button_background" font="ui\small_ui" color="#FFFFFFFF" align="center" text_y="2">
+		<on event="a" run="port setup delete spv3"/>
+		<on event="start" run="port setup delete spv3"/>
+		<on event="left_mouse" run="mouse emit accept event"/>
+	</widget>
+	<widget name="main_menu/setup/done_setup" type="text" width="128" height="24" bitmap="bitmaps/text_button_background" font="ui\small_ui" color="#FFFFFFFF" align="center" text_y="2">
+		<on event="a" run="port setup back"/>
+		<on event="start" run="port setup back"/>
+		<on event="left_mouse" run="mouse emit accept event"/>
+	</widget>
+	<widget name="main_menu/setup/done" type="text" width="128" height="24" bitmap="bitmaps/text_button_background" font="ui\small_ui" color="#FFFFFFFF" align="center" text_y="2">
 		<on event="a" run="port setup back"/>
 		<on event="start" run="port setup back"/>
 		<on event="left_mouse" run="mouse emit accept event"/>

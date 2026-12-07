@@ -581,6 +581,28 @@ static int lp_resolve_spv3_ui_path(const char *data_root, char *out_path, size_t
 	return 0;
 }
 
+static int lp_resolve_haloce_ui_path(const char *data_root, char *out_path, size_t cap)
+{
+	static const char *const rels[] = { "maps/ui.map", "ui.map" };
+	int i;
+
+	if (!data_root || !data_root[0])
+		return 0;
+	for (i = 0; i < 2; i++)
+	{
+		FILE *f;
+		snprintf(out_path, cap, "%s/%s", data_root, rels[i]);
+		f = fopen(out_path, "rb");
+		if (f)
+		{
+			fclose(f);
+			return 1;
+		}
+	}
+	out_path[0] = '\0';
+	return 0;
+}
+
 /* Reads one bitmap frame directly from an uncompressed Halo/OpenSauce UI cache. */
 static unsigned char *lp_extract_cache_bitmap(const char *map_path, const char *tag_name,
 	long frame_index, unsigned long *out_w, unsigned long *out_h)
@@ -810,10 +832,12 @@ static void lp_prepare_logo_alpha(struct lp_rgba_image *logo)
 	}
 }
 
-void launchpad_art_set_haloce_bitmap(int is_logo, const unsigned char *data,
+void launchpad_art_set_haloce_bitmap(int slot_kind, const unsigned char *data,
 	unsigned long size, unsigned long width, unsigned long height, int format, int swizzled)
 {
-	struct lp_rgba_image *slot = is_logo ? &lp_logo_cache[LP_CARD_XBOX] : &lp_bg_cache[LP_CARD_OPENCE];
+	struct lp_rgba_image *slot =
+		(slot_kind == 1) ? &lp_logo_cache[LP_CARD_XBOX] :
+		(slot_kind == 2) ? &lp_bg_cache[LP_CARD_XBOX] : &lp_bg_cache[LP_CARD_OPENCE];
 	unsigned char *decoded;
 
 	if (!data || !size || !width || !height)
@@ -826,7 +850,7 @@ void launchpad_art_set_haloce_bitmap(int is_logo, const unsigned char *data,
 	slot->width = width;
 	slot->height = height;
 	slot->attempted = 1;
-	if (is_logo)
+	if (slot_kind == 1)
 		lp_prepare_logo_alpha(slot);
 	else
 		lp_trim_black_borders(slot);
@@ -839,6 +863,33 @@ void launchpad_art_clear_cached_sources(void)
 	memset(&lp_bg_cache[LP_CARD_SPV3], 0, sizeof(lp_bg_cache[LP_CARD_SPV3]));
 	free(lp_logo_cache[LP_CARD_SPV3].pixels);
 	memset(&lp_logo_cache[LP_CARD_SPV3], 0, sizeof(lp_logo_cache[LP_CARD_SPV3]));
+}
+
+static void lp_crop_spv3_card_frame(struct lp_rgba_image *img)
+{
+	unsigned long x0, y0, x1, y1, nw, nh, y;
+	unsigned char *cropped;
+
+	if (!img || !img->pixels || img->width < 900 || img->height < 400)
+		return;
+	/* SPV3 customization art (1571x738) has outer alpha margin and grey chamfer frame. */
+	x0 = (unsigned long)((float)img->width * 0.142f);
+	x1 = (unsigned long)((float)img->width * 0.858f);
+	y0 = (unsigned long)((float)img->height * 0.278f);
+	y1 = (unsigned long)((float)img->height * 0.722f);
+	if (x1 <= x0 + 64 || y1 <= y0 + 32)
+		return;
+	nw = x1 - x0;
+	nh = y1 - y0;
+	cropped = malloc((size_t)(nw * nh * 4));
+	if (!cropped)
+		return;
+	for (y = 0; y < nh; y++)
+		memcpy(cropped + y * nw * 4, img->pixels + ((y0 + y) * img->width + x0) * 4, nw * 4);
+	free(img->pixels);
+	img->pixels = cropped;
+	img->width = nw;
+	img->height = nh;
 }
 
 static void lp_ensure_title_sources(enum lp_card_id card, const char *data_root)
@@ -859,15 +910,30 @@ static void lp_ensure_title_sources(enum lp_card_id card, const char *data_root)
 		if (!lp_bg_cache[card].pixels && card == LP_CARD_SPV3 &&
 			lp_resolve_spv3_ui_path(root, map_path, sizeof(map_path)))
 		{
-			lp_bg_cache[card].pixels = lp_extract_cache_bitmap(map_path,
-				"cmt\\scenarios\\singleplayer\\a10\\sky\\sky_x10\\bitmaps\\sky_x10_space", 0,
-				&lp_bg_cache[card].width, &lp_bg_cache[card].height);
-			if (!lp_bg_cache[card].pixels)
+			static const char *const spv3_bg_tags[] = {
+				"ui\\shell\\spv3_ui\\customization\\a30_1",
+				"ui\\shell\\spv3_ui\\customization\\b30_1",
+				"cmt\\scenarios\\singleplayer\\a10\\sky\\sky_x10\\bitmaps\\sky_x10_galaxy"
+			};
+			int ti;
+			for (ti = 0; ti < 3 && !lp_bg_cache[card].pixels; ti++)
 			{
 				lp_bg_cache[card].pixels = lp_extract_cache_bitmap(map_path,
-					"cmt\\scenarios\\singleplayer\\a10\\sky\\sky_x10\\bitmaps\\sky_x10_threshold", 0,
+					spv3_bg_tags[ti], 0,
 					&lp_bg_cache[card].width, &lp_bg_cache[card].height);
+				if (lp_bg_cache[card].pixels && ti < 2)
+					lp_crop_spv3_card_frame(&lp_bg_cache[card]);
 			}
+			lp_trim_black_borders(&lp_bg_cache[card]);
+		}
+		else if (!lp_bg_cache[card].pixels && card != LP_CARD_SPV3 &&
+			lp_resolve_haloce_ui_path(root, map_path, sizeof(map_path)))
+		{
+			const char *bg_tag = (card == LP_CARD_XBOX) ?
+				"scenery\\halo\\bitmaps\\halo outer ring" :
+				"sky\\sky_x10\\bitmaps\\galaxy";
+			lp_bg_cache[card].pixels = lp_extract_cache_bitmap(map_path, bg_tag, 0,
+				&lp_bg_cache[card].width, &lp_bg_cache[card].height);
 			lp_trim_black_borders(&lp_bg_cache[card]);
 		}
 	}
@@ -887,6 +953,13 @@ static void lp_ensure_title_sources(enum lp_card_id card, const char *data_root)
 		{
 			lp_logo_cache[card].pixels = lp_extract_cache_bitmap(map_path,
 				"ui\\spv3_logo", 0,
+				&lp_logo_cache[card].width, &lp_logo_cache[card].height);
+		}
+		else if (!lp_logo_cache[card].pixels && card == LP_CARD_XBOX &&
+			lp_resolve_haloce_ui_path(root, map_path, sizeof(map_path)))
+		{
+			lp_logo_cache[card].pixels = lp_extract_cache_bitmap(map_path,
+				"ui\\shell\\main_menu\\halo_logo", 0,
 				&lp_logo_cache[card].width, &lp_logo_cache[card].height);
 		}
 		lp_prepare_logo_alpha(&lp_logo_cache[card]);
@@ -1427,7 +1500,8 @@ static unsigned char *lp_render_card_rgba(enum lp_card_id card, int focused, con
 				if (card_ar > img_ar)
 				{
 					float span_v = img_ar / card_ar;
-					v = (1.0f - span_v) * 0.42f + ny * span_v;
+					float v_bias = (card == LP_CARD_SPV3) ? 0.60f : 0.42f;
+					v = (1.0f - span_v) * v_bias + ny * span_v;
 				}
 				else
 				{
@@ -1438,27 +1512,45 @@ static unsigned char *lp_render_card_rgba(enum lp_card_id card, int focused, con
 				r = (rgba[0] * rgba[3] + 10 * (255 - rgba[3])) / 255;
 				g = (rgba[1] * rgba[3] + 22 * (255 - rgba[3])) / 255;
 				b = (rgba[2] * rgba[3] + 40 * (255 - rgba[3])) / 255;
-			}
-			else if (card == LP_CARD_XBOX)
-			{
-				/* Classic Xbox emerald horizon */
-				r = (int)(12.0f + 26.0f * nx + 14.0f * (1.0f - ny));
-				g = (int)(44.0f + 72.0f * nx + 28.0f * (1.0f - ny));
-				b = (int)(22.0f + 34.0f * nx + 18.0f * (1.0f - ny));
-			}
-			else if (card == LP_CARD_OPENCE)
-			{
-				/* Halo cerulean horizon */
-				r = (int)(22.0f + 42.0f * nx + 18.0f * (1.0f - ny));
-				g = (int)(54.0f + 62.0f * nx + 26.0f * (1.0f - ny));
-				b = (int)(98.0f + 84.0f * nx + 42.0f * (1.0f - ny));
+				if (card == LP_CARD_XBOX)
+				{
+					/* Harmonize Halo CE bitmap into crisp Original Xbox emerald palette */
+					r = clamp_u8((r * 84 + 20) / 100);
+					g = clamp_u8((g * 124 + 34) / 100);
+					b = clamp_u8((b * 88 + 18) / 100);
+				}
 			}
 			else
 			{
-				/* SPV3 deep cobalt starfield horizon */
-				r = (int)(12.0f + 40.0f * powf(nx, 1.5f) + 14.0f * ny);
-				g = (int)(24.0f + 48.0f * powf(nx, 1.4f) + 18.0f * (1.0f - ny));
-				b = (int)(46.0f + 72.0f * nx + 26.0f * (1.0f - ny));
+				float ring_dx = nx - 0.64f;
+				float ring_dy = (ny - 0.92f) * 0.42f;
+				float ring_d = sqrtf(ring_dx * ring_dx + ring_dy * ring_dy);
+				float ring_band = expf(-powf((ring_d - 0.44f) * 28.0f, 2.0f));
+				float horizon_glow = expf(-powf((ny - 0.72f) * 4.5f, 2.0f)) * (0.4f + 0.6f * nx);
+				unsigned long sh = (unsigned long)(x * 73856093UL) ^ (unsigned long)(y * 19349663UL);
+				float star = ((sh & 1023UL) == 0UL) ? (0.45f + 0.55f * (float)((sh >> 10) & 15UL) / 15.0f) : 0.0f;
+
+				if (card == LP_CARD_XBOX)
+				{
+					/* Classic Xbox emerald orbital ring horizon */
+					r = (int)(10.0f + 22.0f * nx + 18.0f * ring_band + 16.0f * horizon_glow + 110.0f * star);
+					g = (int)(36.0f + 64.0f * nx + 54.0f * ring_band + 48.0f * horizon_glow + 140.0f * star);
+					b = (int)(18.0f + 28.0f * nx + 24.0f * ring_band + 22.0f * horizon_glow + 110.0f * star);
+				}
+				else if (card == LP_CARD_OPENCE)
+				{
+					/* Halo cerulean orbital ring horizon */
+					r = (int)(18.0f + 36.0f * nx + 34.0f * ring_band + 28.0f * horizon_glow + 140.0f * star);
+					g = (int)(48.0f + 56.0f * nx + 56.0f * ring_band + 44.0f * horizon_glow + 160.0f * star);
+					b = (int)(92.0f + 78.0f * nx + 74.0f * ring_band + 58.0f * horizon_glow + 185.0f * star);
+				}
+				else
+				{
+					/* SPV3 deep cobalt starfield + ring horizon */
+					r = (int)(10.0f + 34.0f * powf(nx, 1.4f) + 28.0f * ring_band + 22.0f * horizon_glow + 150.0f * star);
+					g = (int)(20.0f + 42.0f * powf(nx, 1.3f) + 42.0f * ring_band + 32.0f * horizon_glow + 170.0f * star);
+					b = (int)(44.0f + 68.0f * nx + 68.0f * ring_band + 52.0f * horizon_glow + 200.0f * star);
+				}
 			}
 
 			if (!installed)
@@ -1475,8 +1567,8 @@ static unsigned char *lp_render_card_rgba(enum lp_card_id card, int focused, con
 
 			scrim = (1.0f - nx * 1.15f);
 			if (scrim < 0.0f) scrim = 0.0f;
-			scrim = scrim * 0.58f + (1.0f - ny) * 0.16f;
-			if (scrim > 0.72f) scrim = 0.72f;
+			scrim = scrim * 0.48f + (1.0f - ny) * 0.12f;
+			if (scrim > 0.62f) scrim = 0.62f;
 			r = (int)((float)r * (1.0f - scrim) + 4.0f * scrim);
 			g = (int)((float)g * (1.0f - scrim) + 10.0f * scrim);
 			b = (int)((float)b * (1.0f - scrim) + 18.0f * scrim);
@@ -1566,17 +1658,60 @@ static unsigned char *lp_render_card_rgba(enum lp_card_id card, int focused, con
 					232, 244, 255, (int)(235.0f * logo_alpha), 165, sub);
 			}
 		}
-		else if (logo && logo->pixels)
+		else
 		{
-			lp_draw_logo_with_white_glow(canvas, LP_CARD_W, LP_CARD_H,
-				logo, LP_INNER_X1 - 268, LP_INNER_Y0 + 148, 448, 196, logo_alpha);
-		}
-		else if (font_bold)
-		{
-			float tw = lp_measure_text(font_bold, 84.0f, 3.0f, "SPV3");
-			lp_draw_text_shadow(canvas, LP_CARD_W, LP_CARD_H, font_bold, 84.0f,
-				(float)(LP_INNER_X1 - 56) - tw, (float)(LP_INNER_Y0 + 104), 3.0f,
-				240, 248, 255, (int)(220.0f * logo_alpha), 190, "SPV3");
+			int cx = LP_INNER_X1 - 284;
+			int ry;
+
+			if (logo && logo->pixels)
+			{
+				lp_draw_logo_with_white_glow(canvas, LP_CARD_W, LP_CARD_H,
+					logo, LP_INNER_X1 - 278, LP_INNER_Y0 + 122, 430, 150, logo_alpha);
+			}
+			else
+			{
+				const stbtt_fontinfo *font_disp = lp_fonts.has_display ? &lp_fonts.display : font_bold;
+				struct lp_rgba_image spv3_wordmark;
+
+				if (lp_build_chrome_wordmark(font_disp, "SPV3", 136, 178, 255, &spv3_wordmark))
+				{
+					lp_draw_logo_with_white_glow(canvas, LP_CARD_W, LP_CARD_H,
+						&spv3_wordmark, cx, LP_INNER_Y0 + 128, 460, 148, logo_alpha);
+					free(spv3_wordmark.pixels);
+				}
+				else if (font_bold)
+				{
+					float tw = lp_measure_text(font_bold, 88.0f, 3.6f, "SPV3");
+					lp_draw_text_shadow(canvas, LP_CARD_W, LP_CARD_H, font_bold, 88.0f,
+						(float)cx - tw * 0.5f, (float)(LP_INNER_Y0 + 92), 3.6f,
+						230, 240, 255, (int)(240.0f * logo_alpha), 190, "SPV3");
+				}
+			}
+			for (ry = LP_INNER_Y1 - 72; ry <= LP_INNER_Y1 - 69; ry++)
+			{
+				int rx;
+				if (ry < LP_INNER_Y0 || ry >= LP_INNER_Y1)
+					continue;
+				for (rx = cx - 220; rx <= cx + 220; rx++)
+				{
+					float dn = (float)(rx > cx ? rx - cx : cx - rx) / 220.0f;
+					float fade = 1.0f - dn * dn;
+					float yw = (ry == LP_INNER_Y1 - 71 || ry == LP_INNER_Y1 - 70) ? 215.0f : 110.0f;
+					int a;
+					if (rx < LP_INNER_X0 || rx >= LP_INNER_X1 || fade <= 0.0f)
+						continue;
+					a = (int)(yw * fade * logo_alpha);
+					lp_blend_pixel(&canvas[(ry * LP_CARD_W + rx) * 4], 88, 204, 255, a);
+				}
+			}
+			if (font_semi)
+			{
+				const char *sub = "C O - O P   &   F I R E F I G H T";
+				float sw = lp_measure_text(font_semi, 23.0f, 1.8f, sub);
+				lp_draw_text_shadow(canvas, LP_CARD_W, LP_CARD_H, font_semi, 23.0f,
+					(float)cx - sw * 0.5f, (float)(LP_INNER_Y1 - 48), 1.8f,
+					220, 234, 255, (int)(235.0f * logo_alpha), 165, sub);
+			}
 		}
 	}
 
@@ -1590,7 +1725,7 @@ static unsigned char *lp_render_card_rgba(enum lp_card_id card, int focused, con
 		const char *tag = card == LP_CARD_XBOX ?
 			"Original 2001 Campaign  |  Classic Xbox Menus" :
 			(card == LP_CARD_OPENCE ? "Campaign  |  Multiplayer  |  Custom Edition & MCC" :
-				"Singleplayer Version 3  |  Native .yelo Support");
+				"Singleplayer Version 3  |  Co-op & Firefight");
 		lp_draw_text_shadow(canvas, LP_CARD_W, LP_CARD_H, font_bold, 35.0f,
 			(float)(LP_INNER_X0 + 36), (float)(LP_INNER_Y0 + 28), 1.4f,
 			255, 255, 255, installed ? (focused ? 255 : 230) : (focused ? 250 : 210),

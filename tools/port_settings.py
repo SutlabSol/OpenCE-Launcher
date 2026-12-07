@@ -1133,11 +1133,11 @@ def _quit_select() -> list:
     """Three-way Exit Modal: QUIT, LAUNCHPAD, BACK."""
     qs = "main_menu/quit_select"
     lines = []
-    lines += _widget(f"{qs}/quit_button_bar", [("type", "column_list"), ("width", 400), ("height", 24),
+    lines += _widget(f"{qs}/quit_button_bar", [("type", "column_list"), ("width", 420), ("height", 24),
                                                ("flags", "pass_unhandled_to_focused_child up_down_tabs_items left_right_tabs_items")],
                      [f'<child widget="{qs}/quit_button_ok" x="0"/>',
-                      f'<child widget="{qs}/quit_button_launchpad" x="136"/>',
-                      '<child widget="common_button_back" x="272"/>'])
+                      f'<child widget="{qs}/quit_button_launchpad" x="146"/>',
+                      '<child widget="common_button_back" x="292"/>'])
     lines += _widget(f"{qs}/quit_button_ok", [("type", "text"), ("width", 128), ("height", 24),
                                               ("bitmap", "bitmaps/text_button_background"),
                                               ("text", "QUIT"), ("font", "ui\\small_ui"),
@@ -1152,17 +1152,17 @@ def _quit_select() -> list:
                      ['<on event="a" run="port return to launchpad"/>',
                       '<on event="start" run="port return to launchpad"/>',
                       '<on event="left_mouse" run="mouse emit accept event"/>'])
-    lines += _widget(f"{qs}/quit_screen", [("type", "text"), ("controller", 1), ("left", 108), ("top", 156),
-                                           ("width", 454), ("height", 168),
+    lines += _widget(f"{qs}/quit_screen", [("type", "text"), ("controller", 1), ("left", 78), ("top", 146),
+                                           ("width", 518), ("height", 304),
                                            ("flags", "pass_unhandled_to_focused_child"),
                                            ("bitmap", "bitmaps/alert_bkd"),
                                            ("string_list", f"{qs}/header_quit_game_prompt"),
                                            ("font", "ui\\large_ui"), ("color", "#FF2896FF"),
-                                           ("align", "center"), ("text_x", -15), ("text_y", 35)],
+                                           ("align", "center"), ("text_x", -17), ("text_y", 64)],
                      ['<on event="b" back="true"/>',
                       '<on event="back" back="true"/>',
-                      f'<child widget="{qs}/quit_button_bar" x="120" y="292"/>',
-                      '<child widget="error/header_are_you_sure" x="246" y="164"/>'])
+                      f'<child widget="{qs}/quit_button_bar" x="110" y="305"/>',
+                      '<child widget="error/header_are_you_sure" x="246" y="155"/>'])
     return lines
 
 

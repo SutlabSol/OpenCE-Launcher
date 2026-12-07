@@ -429,6 +429,92 @@ int platform_has_spv3_maps(const char *data_root, char *resolved_dir, int cap)
 	return 0;
 }
 
+static int lp_paths_equal_ci(const char *a, const char *b)
+{
+	if (!a || !b)
+		return 0;
+	for (;;)
+	{
+		char ca = *a++;
+		char cb = *b++;
+		if (ca == '\\') ca = '/';
+		if (cb == '\\') cb = '/';
+		while (ca == '/' && *a && (*a == '/' || *a == '\\')) a++;
+		while (cb == '/' && *b && (*b == '/' || *b == '\\')) b++;
+		if (ca >= 'A' && ca <= 'Z') ca += 'a' - 'A';
+		if (cb >= 'A' && cb <= 'Z') cb += 'a' - 'A';
+		if (ca != cb)
+			return 0;
+		if (!ca)
+			return 1;
+	}
+}
+
+int platform_delete_spv3_maps(const char *data_root, char *note_out, int note_cap)
+{
+	const char *cfg = config_string("paths.spv3");
+	char local_spv3[512];
+	char found_entry[512];
+
+	if (note_out && note_cap > 0)
+		note_out[0] = '\0';
+	snprintf(local_spv3, sizeof(local_spv3), "%s/spv3_maps", data_root ? data_root : "");
+	if (cfg && cfg[0] && !lp_paths_equal_ci(cfg, local_spv3))
+	{
+		config_write("paths.spv3", "");
+		if (note_out && note_cap > 0)
+			snprintf(note_out, (size_t)note_cap, "Unlinked external SPV3 folder (files kept on disk).");
+		return 1;
+	}
+	if (data_root && data_root[0] &&
+		posix_find_entry_case_insensitive(data_root, "spv3_maps", found_entry, sizeof(found_entry)))
+	{
+		snprintf(local_spv3, sizeof(local_spv3), "%s/%s", data_root, found_entry);
+		if (!SDL_RemovePath(local_spv3))
+		{
+			if (note_out && note_cap > 0)
+				snprintf(note_out, (size_t)note_cap, "Could not delete spv3_maps/ (close active SPV3 maps first).");
+			return 0;
+		}
+		if (cfg && cfg[0])
+			config_write("paths.spv3", "");
+		if (note_out && note_cap > 0)
+			snprintf(note_out, (size_t)note_cap, "Deleted extracted spv3_maps/ folder.");
+		return 1;
+	}
+	if (cfg && cfg[0])
+	{
+		config_write("paths.spv3", "");
+		if (note_out && note_cap > 0)
+			snprintf(note_out, (size_t)note_cap, "Cleared stale SPV3 link.");
+		return 1;
+	}
+	return 0;
+}
+
+int platform_delete_xbox_maps(const char *data_root, char *note_out, int note_cap)
+{
+	char found_entry[512];
+	char maps_path[512];
+
+	if (note_out && note_cap > 0)
+		note_out[0] = '\0';
+	if (!data_root || !data_root[0])
+		return 0;
+	if (!posix_find_entry_case_insensitive(data_root, "maps", found_entry, sizeof(found_entry)))
+		return 0;
+	snprintf(maps_path, sizeof(maps_path), "%s/%s", data_root, found_entry);
+	if (!SDL_RemovePath(maps_path))
+	{
+		if (note_out && note_cap > 0)
+			snprintf(note_out, (size_t)note_cap, "Could not delete maps/ while Xbox maps are open in-game.");
+		return 0;
+	}
+	if (note_out && note_cap > 0)
+		snprintf(note_out, (size_t)note_cap, "Deleted extracted Xbox maps/ folder.");
+	return 1;
+}
+
 #if !defined(HALO_ANDROID) && !defined(HALO_WEB)
 /* ---------- first start without game data & native file pickers (xbox_files.c) */
 

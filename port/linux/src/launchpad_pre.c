@@ -204,13 +204,19 @@ int launchpad_pre_run(const char *destination, int *chosen_title_out)
 	static const SDL_FRect r_quit = { 413.0f, 417.0f, 144.0f, 26.0f };
 	static const SDL_FRect r_footer = { 80.0f, 454.0f, 480.0f, 18.0f };
 
-	/* Setup overlay buttons */
-	static const SDL_FRect r_set_btns[5] = {
-		{ 64.0f, 356.0f, 164.0f, 30.0f }, /* Pick Xbox .ISO */
-		{ 238.0f, 356.0f, 164.0f, 30.0f }, /* Pick SPV3 .ZIP */
-		{ 412.0f, 356.0f, 164.0f, 30.0f }, /* Pick SPV3 Folder */
-		{ 64.0f, 400.0f, 250.0f, 32.0f }, /* Start / Cancel */
-		{ 326.0f, 400.0f, 250.0f, 32.0f } /* Back */
+	/* Content Setup buttons (DELETE XBOX, gap, DELETE SPV3, centered BACK) */
+	static const SDL_FRect r_set_btns[3] = {
+		{ 120.0f, 360.0f, 168.0f, 32.0f }, /* 3: Delete Xbox */
+		{ 352.0f, 360.0f, 168.0f, 32.0f }, /* 5: Delete SPV3 */
+		{ 236.0f, 408.0f, 168.0f, 32.0f } /* 6: Back */
+	};
+	static const int content_btn_ids[3] = { 3, 5, 6 };
+	/* SPV3 Installer buttons (centered EXTRACT above, evenly centered ZIP / FOLDER / BACK below) */
+	static const SDL_FRect r_spv3_btns[4] = {
+		{ 74.0f, 406.0f, 152.0f, 30.0f }, /* 1: Pick SPV3 .ZIP */
+		{ 244.0f, 406.0f, 152.0f, 30.0f }, /* 2: Pick SPV3 Folder */
+		{ 226.0f, 358.0f, 188.0f, 32.0f }, /* 4: Extract / Link / Cancel */
+		{ 414.0f, 406.0f, 152.0f, 30.0f } /* 6: Back */
 	};
 
 	SDL_Window *window;
@@ -219,6 +225,8 @@ int launchpad_pre_run(const char *destination, int *chosen_title_out)
 	enum lp_pre_screen screen = LP_SCREEN_MAIN;
 	int focus = LP_PRE_OPENCE;
 	int setup_focus = 0;
+	int setup_spv3_only = 0;
+	int confirm_delete = 0; /* 0=none, 1=spv3, 2=xbox */
 	int pending_title = _launchpad_title_opence;
 	int from_card_click = 0;
 	int result = 0;
@@ -247,17 +255,6 @@ int launchpad_pre_run(const char *destination, int *chosen_title_out)
 
 	launchpad_art_clear_cached_sources();
 	lp_pre_build_tex_set(renderer, destination, &tex);
-
-	/* Auto-probe SPV3 installer if user dropped it alongside the binary or configured paths.spv3 */
-	{
-		char auto_src[512];
-		char dest_spv3[512];
-		if (spv3_extract_find_installer(auto_src, sizeof(auto_src)))
-		{
-			snprintf(dest_spv3, sizeof(dest_spv3), "%s/spv3_maps", destination);
-			spv3_extract_probe(auto_src, dest_spv3, &spv3_plan);
-		}
-	}
 
 	while (!done)
 	{
@@ -360,7 +357,10 @@ int launchpad_pre_run(const char *destination, int *chosen_title_out)
 					else if (focus == LP_PRE_SETUP)
 					{
 						screen = LP_SCREEN_SETUP;
-						setup_focus = 0;
+						setup_spv3_only = 0;
+						setup_focus = platform_has_xbox_maps(destination) ? 3 : 6;
+						confirm_delete = 0;
+						memset(&spv3_plan, 0, sizeof(spv3_plan));
 						status_banner[0] = '\0';
 					}
 					else if (focus == LP_PRE_SPV3)
@@ -381,7 +381,10 @@ int launchpad_pre_run(const char *destination, int *chosen_title_out)
 						else
 						{
 							screen = LP_SCREEN_SETUP;
+							setup_spv3_only = 1;
 							setup_focus = 1;
+							confirm_delete = 0;
+							memset(&spv3_plan, 0, sizeof(spv3_plan));
 							status_banner[0] = '\0';
 						}
 					}
@@ -425,6 +428,7 @@ int launchpad_pre_run(const char *destination, int *chosen_title_out)
 			{
 				struct spv3_extract_progress sp;
 				int activate = 0;
+				static const int spv3_btn_ids[4] = { 1, 2, 4, 6 };
 
 				spv3_extract_poll(&sp);
 				if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat)
@@ -435,15 +439,50 @@ int launchpad_pre_run(const char *destination, int *chosen_title_out)
 						if (sp.state == SPV3_EXTRACT_RUNNING)
 							spv3_extract_cancel();
 						else
+						{
+							confirm_delete = 0;
 							screen = LP_SCREEN_MAIN;
+						}
 					}
 					else if (sc == SDL_SCANCODE_LEFT || sc == SDL_SCANCODE_UP)
 					{
-						setup_focus = (setup_focus + 4) % 5;
+						if (setup_spv3_only)
+						{
+							if (sp.state == SPV3_EXTRACT_RUNNING)
+								setup_focus = 4;
+							else
+							{
+								int idx = 0, k;
+								for (k = 0; k < 4; k++) if (spv3_btn_ids[k] == setup_focus) idx = k;
+								setup_focus = spv3_btn_ids[(idx + 3) % 4];
+							}
+						}
+						else
+						{
+							int idx = 0, k;
+							for (k = 0; k < 3; k++) if (content_btn_ids[k] == setup_focus) idx = k;
+							setup_focus = content_btn_ids[(idx + 2) % 3];
+						}
 					}
 					else if (sc == SDL_SCANCODE_RIGHT || sc == SDL_SCANCODE_DOWN || sc == SDL_SCANCODE_TAB)
 					{
-						setup_focus = (setup_focus + 1) % 5;
+						if (setup_spv3_only)
+						{
+							if (sp.state == SPV3_EXTRACT_RUNNING)
+								setup_focus = 4;
+							else
+							{
+								int idx = 0, k;
+								for (k = 0; k < 4; k++) if (spv3_btn_ids[k] == setup_focus) idx = k;
+								setup_focus = spv3_btn_ids[(idx + 1) % 4];
+							}
+						}
+						else
+						{
+							int idx = 0, k;
+							for (k = 0; k < 3; k++) if (content_btn_ids[k] == setup_focus) idx = k;
+							setup_focus = content_btn_ids[(idx + 1) % 3];
+						}
 					}
 					else if (sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER || sc == SDL_SCANCODE_SPACE)
 					{
@@ -452,29 +491,63 @@ int launchpad_pre_run(const char *destination, int *chosen_title_out)
 				}
 				else if (event.type == SDL_EVENT_MOUSE_MOTION)
 				{
-					int i;
-					for (i = 0; i < 5; i++)
+					if (setup_spv3_only)
 					{
-						if (lp_point_in_rect(event.motion.x, event.motion.y, &r_set_btns[i]))
-							setup_focus = i;
+						int k;
+						for (k = 0; k < 4; k++)
+						{
+							if (sp.state == SPV3_EXTRACT_RUNNING && spv3_btn_ids[k] != 4)
+								continue;
+							if (lp_point_in_rect(event.motion.x, event.motion.y, &r_spv3_btns[k]))
+								setup_focus = spv3_btn_ids[k];
+						}
+					}
+					else
+					{
+						int i;
+						for (i = 0; i < 3; i++)
+						{
+							if (lp_point_in_rect(event.motion.x, event.motion.y, &r_set_btns[i]))
+								setup_focus = content_btn_ids[i];
+						}
 					}
 				}
 				else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT)
 				{
-					int i;
-					for (i = 0; i < 5; i++)
+					if (setup_spv3_only)
 					{
-						if (lp_point_in_rect(event.button.x, event.button.y, &r_set_btns[i]))
+						int k;
+						for (k = 0; k < 4; k++)
 						{
-							setup_focus = i;
-							activate = 1;
+							if (sp.state == SPV3_EXTRACT_RUNNING && spv3_btn_ids[k] != 4)
+								continue;
+							if (lp_point_in_rect(event.button.x, event.button.y, &r_spv3_btns[k]))
+							{
+								setup_focus = spv3_btn_ids[k];
+								activate = 1;
+							}
+						}
+					}
+					else
+					{
+						int i;
+						for (i = 0; i < 3; i++)
+						{
+							if (lp_point_in_rect(event.button.x, event.button.y, &r_set_btns[i]))
+							{
+								setup_focus = content_btn_ids[i];
+								activate = 1;
+							}
 						}
 					}
 				}
 
 				if (activate)
 				{
-					if (setup_focus == 0 && sp.state != SPV3_EXTRACT_RUNNING)
+					if (setup_focus != 3 && setup_focus != 5)
+						confirm_delete = 0;
+
+					if (setup_focus == 0 && !setup_spv3_only && sp.state != SPV3_EXTRACT_RUNNING)
 					{
 						char iso_path[1024] = "";
 						if (platform_pick_file("Xbox Disc Image", "iso;xiso", destination,
@@ -512,19 +585,65 @@ int launchpad_pre_run(const char *destination, int *chosen_title_out)
 							spv3_extract_probe(dir_path, dest_spv3, &spv3_plan);
 						}
 					}
-					else if (setup_focus == 3)
+					else if (setup_focus == 3 && !setup_spv3_only && sp.state != SPV3_EXTRACT_RUNNING)
+					{
+						if (platform_has_xbox_maps(destination))
+						{
+							if (confirm_delete != 2)
+							{
+								confirm_delete = 2;
+								snprintf(status_banner, sizeof(status_banner),
+									"Click CONFIRM DEL again to delete extracted Xbox maps/.");
+							}
+							else
+							{
+								confirm_delete = 0;
+								if (platform_delete_xbox_maps(destination, status_banner, (int)sizeof(status_banner)))
+								{
+									launchpad_art_clear_cached_sources();
+									lp_pre_build_tex_set(renderer, destination, &tex);
+								}
+							}
+						}
+					}
+					else if (setup_focus == 4)
 					{
 						if (sp.state == SPV3_EXTRACT_RUNNING)
 						{
 							spv3_extract_cancel();
 						}
-						else if (spv3_plan.valid && !spv3_plan.insufficient_space)
+						else if (!platform_has_spv3_maps(destination, NULL, 0) &&
+							spv3_plan.valid && !spv3_plan.insufficient_space &&
+							(spv3_plan.source_is_existing || spv3_plan.remaining_count > 0))
 						{
 							spv3_extract_start(&spv3_plan);
 						}
 					}
-					else if (setup_focus == 4)
+					else if (setup_focus == 5 && !setup_spv3_only && sp.state != SPV3_EXTRACT_RUNNING)
 					{
+						if (platform_has_spv3_maps(destination, NULL, 0))
+						{
+							if (confirm_delete != 1)
+							{
+								confirm_delete = 1;
+								snprintf(status_banner, sizeof(status_banner),
+									"Click CONFIRM DEL again to remove/unlink SPV3.");
+							}
+							else
+							{
+								confirm_delete = 0;
+								if (platform_delete_spv3_maps(destination, status_banner, (int)sizeof(status_banner)))
+								{
+									memset(&spv3_plan, 0, sizeof(spv3_plan));
+									launchpad_art_clear_cached_sources();
+									lp_pre_build_tex_set(renderer, destination, &tex);
+								}
+							}
+						}
+					}
+					else if (setup_focus == 6)
+					{
+						confirm_delete = 0;
 						if (sp.state == SPV3_EXTRACT_RUNNING)
 							spv3_extract_cancel();
 						launchpad_art_clear_cached_sources();
@@ -668,15 +787,19 @@ int launchpad_pre_run(const char *destination, int *chosen_title_out)
 			SDL_RenderRect(renderer, &panel);
 
 			SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-			SDL_RenderDebugText(renderer, 64.0f, 64.0f, "OPENCE CONTENT SETUP & IMPORTER");
+			SDL_RenderDebugText(renderer, 64.0f, 64.0f,
+				setup_spv3_only ? "HALO SPV3 INSTALLER" : "OPENCE CONTENT SETUP & IMPORTER");
 
-			SDL_SetRenderDrawColor(renderer, xbox_ok ? 132 : 255, xbox_ok ? 245 : 112, xbox_ok ? 160 : 112, 255);
-			SDL_RenderDebugText(renderer, 64.0f, 94.0f,
-				xbox_ok ? "HALO XBOX / OPENCE: INSTALLED" : "HALO XBOX / OPENCE: NOT INSTALLED (Pick Xbox .ISO)");
+			if (!setup_spv3_only)
+			{
+				SDL_SetRenderDrawColor(renderer, xbox_ok ? 132 : 255, xbox_ok ? 245 : 112, xbox_ok ? 160 : 112, 255);
+				SDL_RenderDebugText(renderer, 64.0f, 94.0f,
+					xbox_ok ? "ORIGINAL XBOX / OPENCE: READY" : "ORIGINAL XBOX / OPENCE: NOT INSTALLED (Pick Xbox .ISO)");
+			}
 
 			SDL_SetRenderDrawColor(renderer, spv3_ok ? 132 : 220, spv3_ok ? 245 : 220, spv3_ok ? 160 : 228, 255);
-			SDL_RenderDebugText(renderer, 64.0f, 114.0f,
-				spv3_ok ? "HALO SPV3: READY" : "HALO SPV3: NOT INSTALLED (Optional: .ZIP or existing folder)");
+			SDL_RenderDebugText(renderer, 64.0f, setup_spv3_only ? 94.0f : 114.0f,
+				spv3_ok ? "HALO SPV3: READY" : "HALO SPV3: NOT INSTALLED (Pick SPV3 .ZIP or Folder)");
 
 			SDL_SetRenderDrawColor(renderer, 196, 224, 245, 255);
 			if (sp.state == SPV3_EXTRACT_RUNNING)
@@ -700,7 +823,13 @@ int launchpad_pre_run(const char *destination, int *chosen_title_out)
 			{
 				snprintf(line, sizeof(line), "Source: %.58s", spv3_plan.source_data_dir);
 				SDL_RenderDebugText(renderer, 64.0f, 152.0f, line);
-				if (spv3_plan.source_is_existing)
+				if (spv3_ok)
+				{
+					SDL_SetRenderDrawColor(renderer, 255, 214, 132, 255);
+					SDL_RenderDebugText(renderer, 64.0f, 174.0f,
+						"SPV3 is already installed. Delete SPV3 in Content Setup to reinstall.");
+				}
+				else if (spv3_plan.source_is_existing)
 				{
 					SDL_SetRenderDrawColor(renderer, 132, 245, 160, 255);
 					SDL_RenderDebugText(renderer, 64.0f, 174.0f,
@@ -714,12 +843,19 @@ int launchpad_pre_run(const char *destination, int *chosen_title_out)
 					SDL_RenderDebugText(renderer, 64.0f, 174.0f, line);
 				}
 			}
+			else if (setup_spv3_only)
+			{
+				SDL_RenderDebugText(renderer, 64.0f, 152.0f,
+					"Pick your SPV3 .ZIP archive, unpacked SPV3 installer folder,");
+				SDL_RenderDebugText(renderer, 64.0f, 172.0f,
+					"or an existing installed SPV3 directory. EXTRACT unlocks once selected.");
+			}
 			else
 			{
 				SDL_RenderDebugText(renderer, 64.0f, 152.0f,
-					"Pick your Original Xbox Halo .ISO to extract maps/ first,");
+					"Manage installed Xbox and SPV3 content directories below.");
 				SDL_RenderDebugText(renderer, 64.0f, 172.0f,
-					"or pick an SPV3 .ZIP / installer folder / installed SPV3 directory.");
+					"Use DELETE XBOX / DELETE SPV3 to remove or unlink an install.");
 			}
 
 			if (status_banner[0])
@@ -728,35 +864,52 @@ int launchpad_pre_run(const char *destination, int *chosen_title_out)
 				SDL_RenderDebugText(renderer, 64.0f, 240.0f, status_banner);
 			}
 
-			lp_draw_button_pill(renderer, &r_set_btns[0], "PICK XBOX .ISO", setup_focus == 0,
-				sp.state != SPV3_EXTRACT_RUNNING);
-			lp_draw_button_pill(renderer, &r_set_btns[1], "PICK SPV3 .ZIP", setup_focus == 1,
-				sp.state != SPV3_EXTRACT_RUNNING);
-			lp_draw_button_pill(renderer, &r_set_btns[2], "PICK SPV3 FOLDER", setup_focus == 2,
-				sp.state != SPV3_EXTRACT_RUNNING);
-
 			if (sp.state == SPV3_EXTRACT_RUNNING)
 			{
-				action_lbl = "CANCEL SPV3 INSTALL";
+				action_lbl = "CANCEL";
 				action_enabled = 1;
+			}
+			else if (spv3_ok)
+			{
+				action_lbl = "EXTRACT";
+				action_enabled = 0;
 			}
 			else if (spv3_plan.valid && spv3_plan.source_is_existing)
 			{
-				action_lbl = "LINK EXISTING SPV3";
+				action_lbl = "LINK SPV3";
 				action_enabled = 1;
 			}
 			else if (spv3_plan.valid && !spv3_plan.insufficient_space && spv3_plan.remaining_count > 0)
 			{
-				action_lbl = "EXTRACT SPV3 NOW";
+				action_lbl = "EXTRACT";
 				action_enabled = 1;
 			}
 			else
 			{
-				action_lbl = "NO SPV3 SOURCE";
+				action_lbl = "EXTRACT";
 				action_enabled = 0;
 			}
-			lp_draw_button_pill(renderer, &r_set_btns[3], action_lbl, setup_focus == 3, action_enabled);
-			lp_draw_button_pill(renderer, &r_set_btns[4], "BACK TO LAUNCHPAD", setup_focus == 4, 1);
+
+			if (setup_spv3_only)
+			{
+				lp_draw_button_pill(renderer, &r_spv3_btns[2], action_lbl, setup_focus == 4, action_enabled);
+				if (sp.state != SPV3_EXTRACT_RUNNING)
+				{
+					lp_draw_button_pill(renderer, &r_spv3_btns[0], "PICK SPV3 .ZIP", setup_focus == 1, 1);
+					lp_draw_button_pill(renderer, &r_spv3_btns[1], "PICK SPV3 FOLDER", setup_focus == 2, 1);
+					lp_draw_button_pill(renderer, &r_spv3_btns[3], "BACK", setup_focus == 6, 1);
+				}
+			}
+			else
+			{
+				lp_draw_button_pill(renderer, &r_set_btns[0],
+					confirm_delete == 2 ? "CONFIRM DEL" : "DELETE XBOX",
+					setup_focus == 3, xbox_ok && sp.state != SPV3_EXTRACT_RUNNING);
+				lp_draw_button_pill(renderer, &r_set_btns[1],
+					confirm_delete == 1 ? "CONFIRM DEL" : "DELETE SPV3",
+					setup_focus == 5, spv3_ok && sp.state != SPV3_EXTRACT_RUNNING);
+				lp_draw_button_pill(renderer, &r_set_btns[2], "BACK", setup_focus == 6, 1);
+			}
 		}
 
 		SDL_RenderPresent(renderer);

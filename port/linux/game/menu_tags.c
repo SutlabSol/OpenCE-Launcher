@@ -425,7 +425,8 @@ static char const *const port_function_names[] =
 	"port launchpad xbox", "port launchpad opence", "port launchpad spv3",
 	"port return to launchpad",
 	"port setup open", "port setup pick xiso", "port setup pick spv3 zip",
-	"port setup pick spv3 folder", "port setup start", "port setup back",
+	"port setup pick spv3 folder", "port setup start", "port setup delete spv3",
+	"port setup delete xbox", "port setup back",
 };
 
 /* the PC version's game data functions that the Xbox's have not, from
@@ -2742,10 +2743,11 @@ void menu_tags_loaded(
 	boolean coop = game_map && network_coop_campaign_map();
 	boolean pc_menus = menu_switch_pc_for_map(!game_map);
 
-	if (!game_map)
+	if (!game_map && (launchpad_is_at_screen() || launchpad_active_title() != _launchpad_title_spv3))
 	{
 		launchpad_push_haloce_bitmap("ui\\shell\\main_menu\\halo_logo", 0, 1);
-		launchpad_push_haloce_bitmap("ui\\shell\\bitmaps\\sp_levels", 1, 0);
+		launchpad_push_haloce_bitmap("scenery\\halo\\bitmaps\\halo outer ring", 0, 2);
+		launchpad_push_haloce_bitmap("sky\\sky_x10\\bitmaps\\galaxy", 0, 0);
 		halo_menus_art_invalidate_launchpad();
 	}
 
