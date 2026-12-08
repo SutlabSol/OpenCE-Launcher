@@ -28,6 +28,9 @@ int launchpad_pre_initial_title(void)
 
 #if defined(HALO_ANDROID) || defined(HALO_WEB)
 
+void updater_start(void);
+void updater_poll(SDL_Window *window);
+
 int launchpad_pre_run(const char *destination, int *chosen_title_out)
 {
 	(void)destination;
@@ -192,6 +195,9 @@ static void lp_draw_background(SDL_Renderer *r)
 	}
 }
 
+void updater_start(void);
+void updater_poll(SDL_Window *window);
+
 int launchpad_pre_run(const char *destination, int *chosen_title_out)
 {
 	static const SDL_FRect r_header = { 90.0f, 4.0f, 460.0f, 54.0f };
@@ -255,10 +261,13 @@ int launchpad_pre_run(const char *destination, int *chosen_title_out)
 
 	launchpad_art_clear_cached_sources();
 	lp_pre_build_tex_set(renderer, destination, &tex);
+	updater_start();
 
 	while (!done)
 	{
 		SDL_Event event;
+
+		updater_poll(window);
 
 		while (SDL_PollEvent(&event))
 		{
