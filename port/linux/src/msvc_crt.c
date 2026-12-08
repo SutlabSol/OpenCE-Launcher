@@ -579,7 +579,7 @@ FILE *halo_linux_fopen(const char *path, const char *mode)
 {
 	char host_path[1024];
 
-	return fopen(translated(path, host_path, sizeof(host_path)), mode);
+	return platform_fopen64(translated(path, host_path, sizeof(host_path)), mode);
 }
 
 FILE *halo_linux_freopen(const char *path, const char *mode, FILE *stream)
