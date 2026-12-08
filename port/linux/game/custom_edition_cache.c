@@ -118,8 +118,10 @@ static struct custom_edition_cache_globals custom_edition_cache_globals;
 
 /* ---------- private code */
 
-/* (port_config.c) */
+/* (port_config.c & xbox_files.c) */
 int config_boolean(char const *name);
+int platform_stream_seek64(FILE *stream, unsigned long long offset, int whence);
+int platform_stream_size64(FILE *stream, unsigned long long *out_size);
 
 /* why Custom Edition maps cannot run at all, when a cache's own checks
 found nothing wrong: no tag cache to load them into */
@@ -145,13 +147,8 @@ static int custom_edition_stream_read64(
 		return 0;
 	if (size == 0)
 		return 1;
-#ifdef _WIN32
-	if (_fseeki64(stream, (__int64)offset, SEEK_SET) != 0)
+	if (!platform_stream_seek64(stream, (unsigned long long)offset, SEEK_SET))
 		return 0;
-#else
-	if (fseeko(stream, (off_t)offset, SEEK_SET) != 0)
-		return 0;
-#endif
 	return fread(buffer, 1, size, stream) == size;
 }
 
@@ -177,15 +174,8 @@ static boolean custom_edition_file_open(
 		return FALSE;
 	}
 	{
-#ifdef _WIN32
-		__int64 end_pos;
-		if (_fseeki64(file->stream, 0, SEEK_END) != 0 || (end_pos = _ftelli64(file->stream)) < 0 ||
-			_fseeki64(file->stream, 0, SEEK_SET) != 0)
-#else
-		off_t end_pos;
-		if (fseeko(file->stream, 0, SEEK_END) != 0 || (end_pos = ftello(file->stream)) < 0 ||
-			fseeko(file->stream, 0, SEEK_SET) != 0)
-#endif
+		unsigned long long end_pos = 0;
+		if (!platform_stream_size64(file->stream, &end_pos))
 		{
 			fclose(file->stream);
 			file->stream = NULL;
