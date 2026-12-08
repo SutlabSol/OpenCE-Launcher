@@ -133,6 +133,7 @@ this list to generate the guest's entry points */
 	X(glUniform1iv) \
 	X(glUniform1f) \
 	X(glUniform4fv) \
+	X(glUniformMatrix4fv) \
 	X(glUniform2f) \
 	X(glGenQueries) \
 	X(glBeginQuery) \
@@ -269,6 +270,7 @@ context has the extension, never required (gl_functions.c). On ES 3.0 and
 	X(glUniform1iv) \
 	X(glUniform1f) \
 	X(glUniform4fv) \
+	X(glUniformMatrix4fv) \
 	X(glUniform2f) \
 	X(glGenQueries) \
 	X(glBeginQuery) \
@@ -398,6 +400,7 @@ pointers, sees the declarations without these aliases */
 #define glUniform1iv halo_glUniform1iv
 #define glUniform1f halo_glUniform1f
 #define glUniform4fv halo_glUniform4fv
+#define glUniformMatrix4fv halo_glUniformMatrix4fv
 #define glUniform2f halo_glUniform2f
 #define glGenQueries halo_glGenQueries
 #define glBeginQuery halo_glBeginQuery
@@ -526,6 +529,7 @@ pointers, sees the declarations without these aliases */
 #define glUniform1iv halo_glUniform1iv
 #define glUniform1f halo_glUniform1f
 #define glUniform4fv halo_glUniform4fv
+#define glUniformMatrix4fv halo_glUniformMatrix4fv
 #define glUniform2f halo_glUniform2f
 #define glGenQueries halo_glGenQueries
 #define glBeginQuery halo_glBeginQuery
