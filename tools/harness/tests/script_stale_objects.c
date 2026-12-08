@@ -194,6 +194,11 @@ long mcc_script_cast(short actual_type, short desired_type, long value)
     return value;
 }
 
+static long hs_external_datum_index(short d)
+{
+	return HS_GLOBAL_DESIGNATOR_TO_INDEX(d);
+}
+
 #include "under_test.inc"
 
 /* ---------- the fake world's objects, arrays and script nodes */
