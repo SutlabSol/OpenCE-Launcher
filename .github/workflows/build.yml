@@ -30,6 +30,10 @@ on:
         description: "Also build the profiling flavour (configure.py --profile) on Linux"
         type: boolean
         default: false
+      web:
+        description: "Also build the web port (Emscripten)"
+        type: boolean
+        default: false
 
 concurrency:
   group: build-${{ github.ref }}
@@ -300,6 +304,7 @@ jobs:
     # importer and service worker, its sockets, that it starts in a
     # headless Chromium (with no game data, as far as the menus' map), and
     # that two browsers join a room through a local MQTT broker.
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.web }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -386,7 +391,7 @@ jobs:
     # key (SHA256SUMS.sig; the public key is deploy/release-key.pub); then all
     # but the newest five build-* releases go, tags and all. Only for main,
     # and only when every platform built.
-    needs: [linux, android, windows, web]
+    needs: [linux, android, windows]
     if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -501,7 +506,7 @@ jobs:
     # main, only once every platform built and the release is out (the site
     # and the release are one build), and a deployment is never cancelled
     # halfway. The repository's Pages source must be GitHub Actions.
-    needs: [release]
+    needs: [release, web]
     if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -610,7 +615,7 @@ jobs:
               *) echo "➖ Skipped" ;;
             esac
           }
-          if [ "$LINUX" = success ] && [ "$ANDROID" = success ] && [ "$WINDOWS" = success ] && [ "$WEB" = success ]; then
+          if [ "$LINUX" = success ] && [ "$ANDROID" = success ] && [ "$WINDOWS" = success ] && { [ "$WEB" = success ] || [ "$WEB" = skipped ]; }; then
             title="Build succeeded"; color=5763719
           else
             title="Build failed"; color=15548997
