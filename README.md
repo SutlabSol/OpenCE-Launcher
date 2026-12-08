@@ -6,7 +6,7 @@
 
 
 <p align="center">
-  <a href="https://github.com/OpenCommunityEdition/OpenCE/releases/latest"><img src="https://img.shields.io/github/v/release/OpenCommunityEdition/OpenCE?label=Download&style=for-the-badge" alt="Download"></a>
+  <a href="https://github.com/SutlabSol/OpenCE-Launcher/releases/latest"><img src="https://img.shields.io/github/v/release/SutlabSol/OpenCE-Launcher?label=Download&style=for-the-badge" alt="Download"></a>
   <a href="https://halocombatevolved.com/"><img src="https://img.shields.io/badge/Play-in_browser-blue?style=for-the-badge" alt="Play in browser"></a>
   <a href="https://discord.gg/9gqcHyr5km"><img src="https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"></a>
   <a href="https://zenith.hosting/host/opence"><img src="https://cdn.zenith.hosting/buttons/deploy-with-zenith.svg" alt="Deploy with Zenith" height="28"></a>
@@ -21,6 +21,27 @@ The game runs natively on **Windows, Linux, Android** and in the **web browser**
 <p align="center"><em>OpenCE running on Windows (release build)</em></p>
 
 ## OpenCE Launcher (`main` branch)
+
+### What OpenCE Launcher adds to OpenCE
+
+**OpenCE Launcher** extends upstream OpenCE (`testing` `3e7c242b`) with a unified multi-title frontend, native Halo Custom Edition / OpenSauce (`.yelo`) support, sandboxed Lua 5.4.9 scripting, and full **Halo SPV3** integration (including online Co-op, Firefight, native SPV3 settings, and GLSL post-processing), plus built-in self-update notices from `SutlabSol/OpenCE-Launcher`:
+
+- **Unified Launchpad & Zero-Data First Run:** Choose between **Original Xbox**, **OpenCE**, and **Halo SPV3** immediately at startup — even before any `.map` files are installed — with built-in `.iso`/`.xiso` extraction and an SPV3 `.zip`/folder installer.
+- **Native OpenSauce (`.yelo`) & SPV3 Loader:** Runs prefix-free `.yelo` and SPV3 maps directly with a 64 MiB tag cache, mod resource fallbacks, OpenSauce HS functions, BSP sets, object transforms, and Yelo Singleplayer/Multiplayer tabs.
+- **Sandboxed Dual Lua 5.4.9 Scripting:** Supports legacy Chimera/SPV3 Lua scripts (`ce_lua_vmem`) alongside a cross-platform `opence.*` Lua API across Windows, Linux, Android, and Web.
+- **SPV3 Co-op, Firefight & Native Menu/HUD Fixes:** Adds 4-arena Firefight, SPV3 Campaign Co-op sync, shared Firefight team lives, clean Co-op/Firefight preview art injected into `ui.yelo`, fixed submenus, and restored HUD weapon pickup icons/prompts.
+- **Native SPV3 Settings & GLSL/GLES Post-Processing:** Opens SPV3's glassmorphic Video/Audio/Controls/Mouse/Gamepad settings synced to `[spv3]` in `config.toml` and drives multi-pass Bloom, MXAO, DoF, Motion Blur, Lens Flare/Dirt, Visor, CAS Sharpening, Film Grain, Gamma, and Colorblind modes.
+- **Automatic Launcher Update Notices:** Official `main` releases check `SutlabSol/OpenCE-Launcher` at launch (including on the Launchpad screen) and prompt users to download and apply updates when a newer release is published.
+
+<p align="center">
+  <img src="docs/images/launchpad.jpg" alt="OpenCE Launchpad" width="760" />
+</p>
+<p align="center"><em>OpenCE Launchpad title selector for Original Xbox, OpenCE, and Halo SPV3 with Content Setup</em></p>
+
+<p align="center">
+  <img src="docs/images/spv3-menu.jpg" alt="Halo SPV3 native main menu" width="760" />
+</p>
+<p align="center"><em>Halo SPV3 native main menu with Campaign, Firefight, Co-op / Multiplayer, Customization, and Settings</em></p>
 
 This repository holds the full build (`main`) and cleanly stacked pull-request stages (`PR1`–`PR5`) on top of upstream OpenCE `testing` (`3e7c242b`):
 
@@ -90,9 +111,9 @@ Builds for latest release:
 
 | Platform | Release | Debug | Guide |
 | --- | --- | --- | --- |
-| Linux | [halo-linux-release.zip](https://github.com/OpenCommunityEdition/OpenCE/releases/latest/download/halo-linux-release.zip) | [halo-linux-debug.zip](https://github.com/OpenCommunityEdition/OpenCE/releases/latest/download/halo-linux-debug.zip) | [Linux](port/linux/README.md) |
-| Windows | [halo-windows-release.zip](https://github.com/OpenCommunityEdition/OpenCE/releases/latest/download/halo-windows-release.zip) | [halo-windows-debug.zip](https://github.com/OpenCommunityEdition/OpenCE/releases/latest/download/halo-windows-debug.zip) | [Windows](port/windows/README.md) |
-| Android | [halo-android-release.zip](https://github.com/OpenCommunityEdition/OpenCE/releases/latest/download/halo-android-release.zip) | [halo-android-debug.zip](https://github.com/OpenCommunityEdition/OpenCE/releases/latest/download/halo-android-debug.zip) | [Android](port/android/README.md) |
+| Linux | [halo-linux-release.zip](https://github.com/SutlabSol/OpenCE-Launcher/releases/latest/download/halo-linux-release.zip) | [halo-linux-debug.zip](https://github.com/SutlabSol/OpenCE-Launcher/releases/latest/download/halo-linux-debug.zip) | [Linux](port/linux/README.md) |
+| Windows | [halo-windows-release.zip](https://github.com/SutlabSol/OpenCE-Launcher/releases/latest/download/halo-windows-release.zip) | [halo-windows-debug.zip](https://github.com/SutlabSol/OpenCE-Launcher/releases/latest/download/halo-windows-debug.zip) | [Windows](port/windows/README.md) |
+| Android | [halo-android-release.zip](https://github.com/SutlabSol/OpenCE-Launcher/releases/latest/download/halo-android-release.zip) | [halo-android-debug.zip](https://github.com/SutlabSol/OpenCE-Launcher/releases/latest/download/halo-android-debug.zip) | [Android](port/android/README.md) |
 | Web | [halocombatevolved.com](https://halocombatevolved.com/) (or [halo-web-release.zip](https://github.com/OpenCommunityEdition/OpenCE/releases/latest/download/halo-web-release.zip) for your own server) | [halo-web-debug.zip](https://github.com/OpenCommunityEdition/OpenCE/releases/latest/download/halo-web-debug.zip) | [Web](port/web/README.md) |
 
 
@@ -100,15 +121,10 @@ Release build is recommended for regular play.
 
 The debug build stops at the first failed check (assertion) and writes it to the log, so use it when you want to find and report problems.
 
-The game updates itself. At start-up it looks for a newer release, and asks
-if you want to install it. Refer to "Updates" in
-[port/linux/README.md](port/linux/README.md#updates). The web site offers
-each new build when it is out.
+The game updates itself. Official `main` releases bake in their build number (`build-<n>`) and automatically check [SutlabSol/OpenCE-Launcher](https://github.com/SutlabSol/OpenCE-Launcher/releases) at startup (including from the Launchpad), prompting players in-app when an actual newer release is available so they can update in one click. Refer to "Updates" in
+[port/linux/README.md](port/linux/README.md#updates).
 
-Each build of the `main` branch that passes on all four platforms is a new
-release, and the web site then plays it. The [Releases](https://github.com/OpenCommunityEdition/OpenCE/releases)
-page keeps the last five releases. If the latest build has a problem, get
-an older build from that page.
+Each release build of `main` (Linux, Windows, and Android) is published on [Releases](https://github.com/SutlabSol/OpenCE-Launcher/releases), which keeps the last five builds. If the latest build has a problem, get an older build from that page.
 
 Each release also has `SHA256SUMS`, the SHA-256 of each of its files, and
 `SHA256SUMS.sig`, that file's Ed25519 signature by the project's release
@@ -145,7 +161,7 @@ Halo PC Gearbox exclusive maps (Ice Fields, Death Island, Danger Canyon, Infinit
 Once that's setup, the maps will appear on CUSTOM SINGLEPLAYER and CUSTOM MULTIPLAYER in the map list in Campaign's New Game, and on the Map screen of Create Game (Internet or LAN). A CUSTOM SINGLEPLAYER map plays as a campaign level, alone or as
 online co-op.
 
-Maps that require OpenSauce are not compatible.
+OpenSauce (`.yelo`) maps are supported natively in `yelo_maps/` and `custom_maps/` (including package subfolders and mod resource maps).
 
 Both the server browser and the LAN browser support automatic map downloads - when you join a game it will download the custom maps from other players, with any of `bitmaps.map`, `sounds.map` and `loc.map` you are missing. This works on a LAN and on the
 Internet, when the host has map sharing enabled (on by default).

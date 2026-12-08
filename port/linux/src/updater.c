@@ -46,7 +46,9 @@ update.h's: posix_update.c on Linux, win32_update.c on Windows.
 #define HALO_BUILD_FLAVOR "release"
 #endif
 
-#define UPDATE_REPOSITORY "OpenCommunityEdition/OpenCE"
+#ifndef UPDATE_REPOSITORY
+#define UPDATE_REPOSITORY "SutlabSol/OpenCE-Launcher"
+#endif
 #ifdef _WIN32
 #define UPDATE_PLATFORM "windows"
 #define PATH_SEPARATOR "\\"
@@ -667,7 +669,7 @@ static void updater_update(void)
 		char message[800];
 
 		snprintf(message, sizeof(message), "The update failed:\n\n%s", error);
-		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Halo", message, NULL);
+		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenCE Launcher", message, NULL);
 	}
 }
 
@@ -678,7 +680,7 @@ static void updater_clean_up(void)
 	static const char *const names[] =
 	{
 		"halo.old", "halo.exe.old", "SDL3.dll.old", "libSDL3.so.0.old", "SDL3-LICENSE.txt.old",
-		"extract-xiso-LICENSE.txt.old", "mbedtls-LICENSE.txt.old", "LICENSE.txt.old",
+		"extract-xiso-LICENSE.txt.old", "mbedtls-LICENSE.txt.old", "lua54-LICENSE.txt.old", "LICENSE.txt.old",
 		"extract-xiso-LICENSE.txt",
 	};
 	char path[1200];
@@ -700,7 +702,12 @@ static void updater_clean_up(void)
 /* at start-up (sdl_platform.c): looks for a new version, in the background */
 void updater_start(void)
 {
+	static int updater_started;
 	char *slash;
+
+	if (updater_started)
+		return;
+	updater_started = 1;
 
 	if (!update_executable_path(updater_executable, sizeof(updater_executable)))
 		return;
@@ -946,11 +953,11 @@ void updater_poll(SDL_Window *window)
 	if (fullscreen)
 		SDL_SetWindowFullscreen(window, false);
 	snprintf(message, sizeof(message),
-		"A new version of Halo was detected (build %ld; this is build %d).\n\n"
+		"A new version of OpenCE Launcher was detected (build %ld; this is build %d).\n\n"
 		"Do you want to update? The game will close and start the new version.",
 		updater_latest_build, HALO_BUILD_NUMBER);
 	{
-		SDL_MessageBoxData question = { SDL_MESSAGEBOX_INFORMATION, window, "Halo: new version", message,
+		SDL_MessageBoxData question = { SDL_MESSAGEBOX_INFORMATION, window, "OpenCE Launcher: new version", message,
 			3, question_buttons, NULL };
 
 		if (!SDL_ShowMessageBox(&question, &answer))
@@ -958,7 +965,7 @@ void updater_poll(SDL_Window *window)
 	}
 	if (answer == 2)
 	{
-		SDL_MessageBoxData confirm = { SDL_MESSAGEBOX_WARNING, window, "Halo: new version",
+		SDL_MessageBoxData confirm = { SDL_MESSAGEBOX_WARNING, window, "OpenCE Launcher: new version",
 			"Stop asking about new versions?\n\n"
 			"To ask again, set auto = true in the [update] section of config.toml.",
 			2, confirm_buttons, NULL };
