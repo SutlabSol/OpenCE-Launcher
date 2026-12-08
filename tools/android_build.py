@@ -547,6 +547,10 @@ def generate_android_build(n: Writer, sln: Any) -> None:
             objects.append(guest_object(source, platform_cflags))
         else:
             objects.append(guest_object(source, runtime_cflags))
+    for source in sorted(runtime_dir.glob("*.s")):
+        obj = obj_dir / source.with_suffix(".o")
+        n.build(outputs=obj, rule="android_guest_as", inputs=source)
+        objects.append(obj)
     objects.append(guest_object(guest_gl_c, runtime_cflags))
     objects.append(guest_object(guest_posix_c, runtime_cflags))
     imports_o = obj_dir / "gen" / "imports.o"
