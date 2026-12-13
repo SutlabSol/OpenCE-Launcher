@@ -76,6 +76,7 @@ symbols in this file:
 #include "text/text_group.h"
 #include "mcc_hud_draw.h" /* port: port/linux/game/mcc_hud_draw.c */
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
+#include "spv3_viewmodels.h" /* port: port/linux/game/spv3_viewmodels.h */
 
 /* ---------- constants */
 
@@ -352,7 +353,8 @@ void cinematic_render(
 
 		cinematic_globals->letterbox_amount = letterbox_amount;
 
-		if (cinematic_globals->letterbox_amount > 0.0f)
+		/* port: SPV3-only setting can hide cutscene letterbox bars while keeping timing unchanged. */
+		if (cinematic_globals->letterbox_amount > 0.0f && !spv3_cinematic_bars_hidden())
 		{
 			rectangle2d bar;
 			real bar_height;

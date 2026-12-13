@@ -188,6 +188,7 @@ struct game_options;
 #include "mcc_loading.h" /* port: port/linux/game/mcc_loading.c */
 #include "opensauce_hs.h" /* port: port/linux/game/opensauce_hs.c */
 #include "spv3_coop.h" /* port: port/linux/game/spv3_coop.c */
+#include "spv3_ragdolls.h" /* port: port/linux/game/spv3_ragdolls.c */
 #include "ce_lua.h" /* port: port/linux/game/ce_lua.c */
 #ifdef HALO_PROFILE
 #include "profile_console.h" /* port: port/linux/game/profile_console.c */
@@ -701,6 +702,7 @@ void game_initialize_for_new_map(
 	the host's indices, not its own objects' of the last game's */
 	network_distributed_new_game();
 	render_interpolation_reset();
+	spv3_ragdoll_reset();
 	render_initialize_for_new_map();
 	structures_initialize_for_new_map();
 	breakable_surfaces_initialize_for_new_map();

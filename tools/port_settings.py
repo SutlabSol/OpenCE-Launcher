@@ -1119,8 +1119,8 @@ def _launchpad() -> list:
                       f'<child widget="{st}/pick_spv3_dir" x="256" y="1"/>',
                       f'<child widget="{st}/done_setup" x="256" y="1"/>',
                       f'<child widget="{st}/done" x="424" y="1"/>'])
-    for name, text, run in [("pick_spv3_zip", "SPV3 .ZIP", "port setup pick spv3 zip"),
-                            ("pick_spv3_dir", "SPV3 FOLDER", "port setup pick spv3 folder"),
+    for name, text, run in [("pick_spv3_zip", "SPV3.4 .ZIP", "port setup pick spv3 zip"),
+                            ("pick_spv3_dir", "SPV3.4 FOLDER", "port setup pick spv3 folder"),
                             ("delete_xbox", None, "port setup delete xbox"),
                             ("action", None, "port setup start"),
                             ("delete_spv3", None, "port setup delete spv3"),

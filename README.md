@@ -20,18 +20,18 @@ The game runs natively on **Windows, Linux, Android** and in the **web browser**
 <img width="1284" height="1007" alt="The game running on Windows" src="https://github.com/user-attachments/assets/0a4412e1-f6d3-48ed-8e17-0a374c2122f1" />
 <p align="center"><em>OpenCE running on Windows (release build)</em></p>
 
-## OpenCE Launcher (`main` branch)
+## OpenCE Launcher (`spv3.4` branch — `v3.4.0`)
 
 ### What OpenCE Launcher adds to OpenCE
 
-**OpenCE Launcher** extends upstream OpenCE (`testing` `3e7c242b`) with a unified multi-title frontend, native Halo Custom Edition / OpenSauce (`.yelo`) support, sandboxed Lua 5.4.9 scripting, and full **Halo SPV3** integration (including online Co-op, Firefight, native SPV3 settings, and GLSL post-processing), plus built-in self-update notices from `SutlabSol/OpenCE-Launcher`:
+**OpenCE Launcher `v3.4.0`** extends upstream OpenCE (`testing` `3e7c242b`) on the dedicated `spv3.4` branch with an SPV3.4-focused Launchpad experience, QTypePro vector typography & remastered native SPV3 Co-op/Multiplayer/Lobby/Browser/Quit menus, SHB high-res HUD, full 13-bitmap Visor & post-processing stack, canonical 19-rig Ragdoll Physics + loose props + swaying plants + `[transform_fix]`, online SPV3 Co-op & Firefight, and codebase bug-sweep hardening, while keeping Original Xbox and stock OpenCE modes isolated:
 
-- **Unified Launchpad & Zero-Data First Run:** Choose between **Original Xbox**, **OpenCE**, and **Halo SPV3** immediately at startup — even before any `.map` files are installed — with built-in `.iso`/`.xiso` extraction and an SPV3 `.zip`/folder installer.
-- **Native OpenSauce (`.yelo`) & SPV3 Loader:** Runs prefix-free `.yelo` and SPV3 maps directly with a 64 MiB tag cache, mod resource fallbacks, OpenSauce HS functions, BSP sets, object transforms, and Yelo Singleplayer/Multiplayer tabs.
-- **Sandboxed Dual Lua 5.4.9 Scripting:** Supports legacy Chimera/SPV3 Lua scripts (`ce_lua_vmem`) alongside a cross-platform `opence.*` Lua API across Windows, Linux, Android, and Web.
-- **SPV3 Co-op, Firefight & Native Menu/HUD Fixes:** Adds 4-arena Firefight, SPV3 Campaign Co-op sync, shared Firefight team lives, clean Co-op/Firefight preview art injected into `ui.yelo`, fixed submenus, and restored HUD weapon pickup icons/prompts.
-- **Native SPV3 Settings & GLSL/GLES Post-Processing:** Opens SPV3's glassmorphic Video/Audio/Controls/Mouse/Gamepad settings synced to `[spv3]` in `config.toml` and drives multi-pass Bloom, MXAO, DoF, Motion Blur, Lens Flare/Dirt, Visor, CAS Sharpening, Film Grain, Gamma, and Colorblind modes.
-- **Automatic Launcher Update Notices:** Official `main` releases check `SutlabSol/OpenCE-Launcher` at launch (including on the Launchpad screen) and prompt users to download and apply updates when a newer release is published.
+- **Unified Launchpad & SPV3.4 Installer:** Choose between **Original Xbox**, **OpenCE**, and **Halo SPV3.4** at startup — even before any `.map` files are installed — with built-in `.iso`/`.xiso` extraction, direct `.zip`/existing-folder SPV3.4 linking into `spv34_maps/`, ZIP64/deflate-bomb hardening, and clean Launchpad source cache resets.
+- **High-Res QType Typography & Remastered SPV3 Menus:** Renders SPV3 typography with runtime `QTypePro-CondBook.ttf` vector fonts, sharp metric-scaled glyph clipping, and SPV3-styled Co-op/Multiplayer hub, Server Browser, Lobby, and Quit modal menus alongside native `ui.yelo` screens (including `<missing string>` boot intro cleanup and native SPV3 hardware cursor support).
+- **SHB High-Res HUD, Visor & Cross-Platform GLSL Effects:** Supports SPV3 high-res SHB HUD schematics, restored weapon pickup icons/prompts, 13-bitmap HudV5 Visor overlay with framerate-independent sway, **DOOM Mode** (`doom.bin`), **Photo Mode** (`photo.bin`), 6 **SPV3 Quality Presets**, Volumetrics, Screen-Space Reflections (SSR), Adaptive HDR, MXAO, DoF, Motion Blur, Lens Flare/Dirt, CAS Sharpening, Film Grain, Debanding, Colorblind Daltonization, and VISR/Thermal/Reflex/Sprint post-processing.
+- **Canonical 19-Rig Ragdoll Physics, World Physics & `[transform_fix]`:** Simulates canonical SPV3 body weights across 19 rigs alongside loose scenery props, swaying flora/plants, detonation wakeups, strict C89/NaN-safe solvers, checkpoint/save-state resets, and OpenSauce unit-transform guards.
+- **Native OpenSauce (`.yelo`), Dual Lua 5.4.9 & SPV3.4 Co-op/Firefight:** Runs prefix-free `.yelo` and SPV3.4 maps with 64 MiB tag caching, OpenSauce HS globals/functions, sandboxed Chimera (`ce_lua_vmem`) & `opence.*` Lua 5.4.9 scripts, and synced SPV3.4 Co-op Campaign + 4-arena Firefight (including remote Co-op Health Regen, teammate flashlight mirroring, and 4-frame Friendly Fire toggle state).
+- **Automatic Launcher Update Notices:** Official CI builds check `SutlabSol/OpenCE-Launcher` at launch and prompt users to download and apply updates when a newer build is published.
 
 <p align="center">
   <img src="docs/images/launchpad.jpg" alt="OpenCE Launchpad" width="760" />
