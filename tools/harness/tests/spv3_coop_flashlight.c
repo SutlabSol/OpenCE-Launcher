@@ -3,6 +3,12 @@
 #include <math.h>
 #include <stdint.h>
 
+#ifndef _WIN32
+#include <strings.h>
+#define _stricmp strcasecmp
+#define _strnicmp strncasecmp
+#endif
+
 typedef unsigned short word;
 #define SET_FLAG(flags, bit, val) do { if (val) (flags) |= (unsigned long)FLAG(bit); else (flags) &= ~(unsigned long)FLAG(bit); } while (0)
 #define VALID_INDEX(i, n) ((i) >= 0 && (i) < (n))

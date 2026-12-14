@@ -824,6 +824,7 @@ static char const *const cache_file_format_descriptions[NUMBER_OF_CACHE_FILE_FOR
 	"Xbox cache",
 	"cache of an unknown version",
 	"Custom Edition cache",
+	"OpenSauce cache",
 	"Custom Edition resource map",
 };
 
@@ -1126,7 +1127,9 @@ static enum cache_file_status cache_header_identify(
 		identity->format = _cache_file_format_xbox_cache;
 		break;
 	case CACHE_FILE_VERSION_CUSTOM_EDITION:
-		identity->format = _cache_file_format_custom_edition_cache;
+		identity->format = (read_u32(bytes + CACHE_HEADER_OPENSAUCE_OFFSET) == OPENSAUCE_HEADER_SIGNATURE) ?
+			_cache_file_format_opensauce_cache :
+			_cache_file_format_custom_edition_cache;
 		break;
 	default:
 		identity->format = _cache_file_format_other_cache;
@@ -1144,6 +1147,7 @@ static enum cache_file_status cache_header_identify(
 		judges it */
 		return _cache_file_status_ok;
 	case _cache_file_format_custom_edition_cache:
+	case _cache_file_format_opensauce_cache:
 		return custom_edition_header_verify(bytes, identity);
 	default:
 		return _cache_file_status_unsupported_version;
@@ -2061,6 +2065,13 @@ char const *cache_file_format_describe(
 		"unknown format";
 }
 
+int cache_file_format_is_custom_edition_family(
+	enum cache_file_format format)
+{
+	return format == _cache_file_format_custom_edition_cache ||
+		format == _cache_file_format_opensauce_cache;
+}
+
 char const *resource_map_type_describe(
 	enum resource_map_type type)
 {
@@ -2111,7 +2122,9 @@ enum cache_file_format cache_file_header_format(
 		format = _cache_file_format_xbox_cache;
 		break;
 	case CACHE_FILE_VERSION_CUSTOM_EDITION:
-		format = _cache_file_format_custom_edition_cache;
+		format = (read_u32(bytes + CACHE_HEADER_OPENSAUCE_OFFSET) == OPENSAUCE_HEADER_SIGNATURE) ?
+			_cache_file_format_opensauce_cache :
+			_cache_file_format_custom_edition_cache;
 		break;
 	default:
 		format = _cache_file_format_other_cache;
@@ -2217,7 +2230,7 @@ enum cache_file_status cache_file_resource_maps_needed(
 	enum cache_file_status status = cache_file_identify(source, &identity);
 
 	*types = 0;
-	if (status == _cache_file_status_ok && identity.format != _cache_file_format_custom_edition_cache)
+	if (status == _cache_file_status_ok && !cache_file_format_is_custom_edition_family(identity.format))
 	{
 		status = _cache_file_status_unsupported_version;
 	}
@@ -2329,7 +2342,7 @@ enum cache_file_status custom_edition_cache_load_ex(
 	report->problem_tag_index = NO_TAG_INDEX;
 
 	status = cache_file_identify(map, identity);
-	if (status == _cache_file_status_ok && identity->format != _cache_file_format_custom_edition_cache)
+	if (status == _cache_file_status_ok && !cache_file_format_is_custom_edition_family(identity->format))
 	{
 		status = _cache_file_status_unsupported_version;
 	}

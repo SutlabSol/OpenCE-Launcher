@@ -2,13 +2,12 @@
 CACHE_FILE_FORMATS.H
 
 Recognition, validation and loading of the Halo 1 map files that this build
-did not ship with: Halo Custom Edition caches (version 609) and the Custom
-Edition resource maps bitmaps.map, sounds.map and loc.map. A cache that
-needs OpenSauce (its header asks for memory upgrades, mod data files and the
-like) is refused; one that only carries OpenSauce's header and tags is run as
-stock Custom Edition runs it, without them. docs/custom_edition_caches.md
-defines what each milestone (recognize, load, run) means, which of them this
-module reaches, and the evidence behind every layout used here.
+did not ship with: Halo Custom Edition caches (version 609), OpenSauce
+caches (_cache_file_format_opensauce_cache, version 609 with 'yelo' header),
+and the Custom Edition resource maps bitmaps.map, sounds.map and loc.map.
+docs/custom_edition_caches.md defines what each milestone (recognize, load,
+run) means, which of them this module reaches, and the evidence behind every
+layout used here.
 
 The code is standalone C with fixed-width types: the same file is compiled
 into the native game builds and into the host tool
@@ -61,6 +60,7 @@ enum cache_file_format
 	/* a cache header with a version this module does not know */
 	_cache_file_format_other_cache,
 	_cache_file_format_custom_edition_cache,
+	_cache_file_format_opensauce_cache,
 	_cache_file_format_resource_map,
 
 	NUMBER_OF_CACHE_FILE_FORMATS
@@ -354,6 +354,9 @@ struct custom_edition_conversion_report
 char const *cache_file_status_describe(
 	enum cache_file_status status);
 char const *cache_file_format_describe(
+	enum cache_file_format format);
+/* Nonzero for Halo Custom Edition and OpenSauce caches (both version 609). */
+int cache_file_format_is_custom_edition_family(
 	enum cache_file_format format);
 char const *resource_map_type_describe(
 	enum resource_map_type type);

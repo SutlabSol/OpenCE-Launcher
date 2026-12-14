@@ -99,6 +99,7 @@ symbols in this file:
 #include "text_filter.h" /* port: port/linux/game/text_filter.c */
 
 extern boolean custom_edition_cache_spv3_loaded(void);
+extern boolean launchpad_spv3_full_ui_active(void);
 
 /* ---------- constants */
 
@@ -762,7 +763,7 @@ static void virtual_keyboard_render_internal(
 	draw_string_set_draw_mode(virtual_keyboard_globals.keyboard->font_tag.index, NONE, 2, 0, &text_color);
 	{
 		struct virtual_keyboard_key *keys = virtual_keyboard_globals.keyboard->keys.address;
-		boolean spv3_vk = custom_edition_cache_spv3_loaded();
+		boolean spv3_vk = launchpad_spv3_full_ui_active() && custom_edition_cache_spv3_loaded();
 		wchar_t string[24] = {0};
 		long key_index;
 

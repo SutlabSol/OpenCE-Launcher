@@ -14,7 +14,13 @@
 #include "game/game.h"
 #include "networking/network_server_manager.h"
 #include "networking/network_game_manager.h"
+#include "tag_files/tag_files.h"
+#include "custom_edition_cache.h"
+#include "launchpad_mode.h"
 #include "../src/port_config.h"
+#include <stdio.h>
+
+extern int halo_server_mode(void);
 
 /* The script may spell a path or .map suffix, but only its last component
  * names a mission, and it remains in the current package. */
@@ -124,6 +130,68 @@ boolean mcc_main_network_load_failed(char const *name)
      * the next frame needs the menu's globals before input_abstraction_update,
      * which runs before the normal network abort is processed. Do not free
      * the connection or load the menu on this receive stack. */
+    network_game_abort();
+    main_goto_main_menu();
+    return TRUE;
+}
+
+static void custom_edition_format_load_error(char const *name, wchar_t *out, size_t count)
+{
+    char const *bare = tag_name_strip_path(name);
+    char const *reason = custom_edition_cache_last_error();
+    char message[512];
+    size_t i;
+
+    if (!out || !count) return;
+    if (!bare || !bare[0]) bare = "(unknown)";
+    if (!reason || !reason[0])
+        reason = "The map could not be loaded. See debug.txt for details.";
+    snprintf(message, sizeof(message), "%s: %s", bare, reason);
+    for (i = 0; message[i] && i < count - 1; i++)
+    {
+        unsigned char c = (unsigned char)message[i];
+        out[i] = (c >= 32 && c < 127) ? (wchar_t)c : L'?';
+    }
+    out[i] = 0;
+}
+
+static boolean custom_edition_load_failure_recoverable(char const *name)
+{
+    char const *bare;
+
+    if (halo_server_mode() || !name || !name[0])
+        return FALSE;
+    bare = tag_name_strip_path(name);
+    if (!bare || !bare[0] || !csstrcasecmp(bare, "ui"))
+        return FALSE;
+    return custom_edition_level_name(name) || launchpad_spv3_full_ui_active();
+}
+
+boolean custom_edition_main_load_failed(char const *name)
+{
+    wchar_t text[512];
+
+    if (!custom_edition_load_failure_recoverable(name))
+        return FALSE;
+    error(_error_silent, "custom edition: returning to the menu after failed load of %s", name);
+    custom_edition_format_load_error(name, text, NUMBEROF(text));
+    display_error_text_when_main_menu_loaded(text);
+    errors_clear();
+    main_goto_main_menu();
+    main_menu_load();
+    return TRUE;
+}
+
+boolean custom_edition_main_network_load_failed(char const *name)
+{
+    wchar_t text[512];
+
+    if (!custom_edition_load_failure_recoverable(name))
+        return FALSE;
+    error(_error_silent, "custom edition: ending the network session after failed load of %s", name);
+    custom_edition_format_load_error(name, text, NUMBEROF(text));
+    display_error_text_when_main_menu_loaded(text);
+    errors_clear();
     network_game_abort();
     main_goto_main_menu();
     return TRUE;

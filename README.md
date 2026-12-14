@@ -20,11 +20,11 @@ The game runs natively on **Windows, Linux, Android** and in the **web browser**
 <img width="1284" height="1007" alt="The game running on Windows" src="https://github.com/user-attachments/assets/0a4412e1-f6d3-48ed-8e17-0a374c2122f1" />
 <p align="center"><em>OpenCE running on Windows (release build)</em></p>
 
-## OpenCE Launcher (`spv3.4` branch — `v3.4.0`)
+## OpenCE Launcher (`spv3.4` branch — `v3.4.4`)
 
 ### What OpenCE Launcher adds to OpenCE
 
-**OpenCE Launcher `v3.4.0`** extends upstream OpenCE (`testing` `3e7c242b`) on the dedicated `spv3.4` branch with an SPV3.4-focused Launchpad experience, QTypePro vector typography & remastered native SPV3 Co-op/Multiplayer/Lobby/Browser/Quit menus, SHB high-res HUD, full 13-bitmap Visor & post-processing stack, canonical 19-rig Ragdoll Physics + loose props + swaying plants + `[transform_fix]`, online SPV3 Co-op & Firefight, and codebase bug-sweep hardening, while keeping Original Xbox and stock OpenCE modes isolated:
+**OpenCE Launcher `v3.4.4`** extends upstream OpenCE (`testing` `3e7c242b`) on the dedicated `spv3.4` branch with an SPV3.4-focused Launchpad experience, QTypePro vector typography & remastered native SPV3 Co-op/Multiplayer/Lobby/Browser/Quit menus, SHB high-res HUD, full 13-bitmap Visor & post-processing stack, canonical 19-rig Ragdoll Physics + loose props + swaying plants + `[transform_fix]`, online SPV3 Co-op & Firefight, and codebase bug-sweep hardening, while keeping Original Xbox and stock OpenCE modes isolated:
 
 - **Unified Launchpad & SPV3.4 Installer:** Choose between **Original Xbox**, **OpenCE**, and **Halo SPV3.4** at startup — even before any `.map` files are installed — with built-in `.iso`/`.xiso` extraction, direct `.zip`/existing-folder SPV3.4 linking into `spv34_maps/`, ZIP64/deflate-bomb hardening, and clean Launchpad source cache resets.
 - **High-Res QType Typography & Remastered SPV3 Menus:** Renders SPV3 typography with runtime `QTypePro-CondBook.ttf` vector fonts, sharp metric-scaled glyph clipping, and SPV3-styled Co-op/Multiplayer hub, Server Browser, Lobby, and Quit modal menus alongside native `ui.yelo` screens (including `<missing string>` boot intro cleanup and native SPV3 hardware cursor support).

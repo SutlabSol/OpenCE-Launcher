@@ -4,6 +4,12 @@
 #include <string.h>
 #include <wchar.h>
 
+#ifndef _WIN32
+#include <strings.h>
+#define _stricmp strcasecmp
+#define _strnicmp strncasecmp
+#endif
+
 #define NUMBEROF(a) (sizeof(a) / sizeof((a)[0]))
 #define SPV3_LEVEL_NAME_PREFIX "spv34\\"
 #define _error_silent 0

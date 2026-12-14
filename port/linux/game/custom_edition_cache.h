@@ -134,6 +134,9 @@ unsigned long custom_edition_map_resource_maps_needed(
 /* the file of the Custom Edition map loaded, or NULL */
 char const *custom_edition_cache_loaded_path(
 	void);
+/* last failure reason recorded by custom_edition_cache_tags_load, or "" */
+char const *custom_edition_cache_last_error(
+	void);
 boolean custom_edition_cache_identify_info(
 	char const *level_name,
 	struct cache_file_identity *identity,
@@ -202,7 +205,8 @@ struct custom_edition_string_list *custom_edition_locale_strings(
 	char const *name);
 boolean custom_edition_cache_tags_loaded(
 	void);
-/* TRUE when the currently loaded map is an OpenSauce / SPV3 (.yelo) cache. */
+/* TRUE only when the currently loaded map is an SPV3 cache (d:\spv34_maps\);
+for generic OpenSauce (.yelo) capabilities use opensauce_cache_loaded(). */
 boolean custom_edition_cache_spv3_loaded(
 	void);
 /* Reads `size` raw bytes at combined `offset` directly into `buffer` without

@@ -186,10 +186,7 @@ struct game_options;
 #include "units/bipeds.h" /* port: bipeds_riding_latch */
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #include "mcc_loading.h" /* port: port/linux/game/mcc_loading.c */
-#include "opensauce_hs.h" /* port: port/linux/game/opensauce_hs.c */
-#include "spv3_coop.h" /* port: port/linux/game/spv3_coop.c */
-#include "spv3_ragdolls.h" /* port: port/linux/game/spv3_ragdolls.c */
-#include "ce_lua.h" /* port: port/linux/game/ce_lua.c */
+#include "cache_subengine.h" /* port: port/linux/game/cache_subengine.c */
 #ifdef HALO_PROFILE
 #include "profile_console.h" /* port: port/linux/game/profile_console.c */
 #endif
@@ -331,7 +328,7 @@ void game_initialize(
 	player_ui_initialize();
 	bink_playback_initialize();
 	progress_bar_initialize();
-	ce_lua_initialize();
+	cache_subengine_initialize();
 
 	return;
 }
@@ -393,12 +390,10 @@ void game_tick(
 	/* port: in network co-op only the host runs the scripts. A client running
 	them would place the map's actors and objects a second time and make
 	decisions that belong to the host. */
-	ce_lua_on_pre_tick();
+	cache_subengine_on_pre_tick();
 	if (!(network_game_distributed_client() && network_coop_active()))
 		profile_scope(game_tick_hs_section, hs_update();)
-	opensauce_hs_tick();
-	spv3_coop_post_hs_tick();
-	ce_lua_on_tick();
+	cache_subengine_on_post_hs_tick();
 	profile_scope(game_tick_recorded_animations_section, recorded_animations_update();)
 	profile_scope(game_tick_objects_section, objects_update();)
 	profile_scope(game_tick_players_after_section, players_update_after_game();)
@@ -448,7 +443,7 @@ void game_initial_pulse(
 	while (data_iterator_next(&iterator))
 		game_engine_player_added(iterator.datum_index);
 	game_engine_game_starting();
-	ce_lua_on_map_load(game_globals->options.map_name);
+	cache_subengine_on_map_started(game_globals->options.map_name);
 
 	return;
 }
@@ -702,7 +697,6 @@ void game_initialize_for_new_map(
 	the host's indices, not its own objects' of the last game's */
 	network_distributed_new_game();
 	render_interpolation_reset();
-	spv3_ragdoll_reset();
 	render_initialize_for_new_map();
 	structures_initialize_for_new_map();
 	breakable_surfaces_initialize_for_new_map();
@@ -718,7 +712,7 @@ void game_initialize_for_new_map(
 	game_sound_initialize_for_new_map();
 	weather_particle_systems_initialize_for_new_map();
 	point_physics_initialize_for_new_map();
-	spv3_coop_initialize_for_new_map();
+	cache_subengine_on_map_initialize();
 	game_engine_initialize_for_new_map();
 	game_statistics_start();
 	update_server_new();
@@ -805,7 +799,7 @@ void game_dispose(
 	void)
 {
 	render_prepare_end(); /* port: release optional preparation before renderer shutdown */
-	ce_lua_dispose();
+	cache_subengine_dispose();
 	recorded_animations_dispose();
 	cinematic_dispose();
 	hs_dispose();
@@ -944,14 +938,13 @@ void game_precache_new_map(
 void game_dispose_from_old_map(
 	void)
 {
-	ce_lua_on_map_unload();
+	cache_subengine_on_map_dispose();
 	rasterizer_dispose_from_old_map();
 	game_state_dispose_from_old_map();
 	cheats_dispose_from_old_map();
 	recorded_animations_dispose_from_old_map();
 	hs_dispose_from_old_map();
 	cinematic_dispose_from_old_map();
-	spv3_coop_dispose_from_old_map();
 	editor_dispose_from_old_map();
 	ai_dispose_from_old_map();
 	player_effect_dispose_from_old_map();
@@ -1002,7 +995,7 @@ void game_frame(
 		game_globals->active);
 
 	collision_log_begin_period(1);
-	ce_lua_on_pre_frame(frame_dt);
+	cache_subengine_on_pre_frame(frame_dt);
 	particles_update(frame_dt);
 	contrails_update(frame_dt);
 	particle_systems_update(frame_dt);
@@ -1011,7 +1004,7 @@ void game_frame(
 	scenario_frame_update(frame_dt);
 	rasterizer_frame_update(frame_dt);
 	numeric_countdown_timer_update();
-	ce_lua_on_frame(frame_dt);
+	cache_subengine_on_post_frame(frame_dt);
 	collision_log_end_period();
 
 	return;

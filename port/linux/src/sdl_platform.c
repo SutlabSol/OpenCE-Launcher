@@ -2543,6 +2543,20 @@ static void platform_pump_events_headless(void)
 	}
 }
 
+void platform_keep_responsive(void)
+{
+	static Uint64 last_pump_ms;
+	Uint64 now;
+
+	if (!platform_window || SDL_GetCurrentThreadID() != platform_event_thread)
+		return;
+	now = SDL_GetTicks();
+	if (now - last_pump_ms < 100)
+		return;
+	last_pump_ms = now;
+	SDL_PumpEvents();
+}
+
 void platform_pump_events(void)
 {
 	SDL_Event event;
