@@ -27,7 +27,6 @@ Xbox ADPCM framing is shared with the mixer in port/linux/src/xbox_adpcm.h.
 #include "sound/sound_definitions.h"
 #include "cache_file_formats.h"
 #include "custom_edition_cache.h"
-#include "mcc_loading.h"
 
 #define STB_VORBIS_NO_STDIO
 #define STB_VORBIS_NO_PUSHDATA_API
@@ -431,20 +430,17 @@ static boolean permutation_convert(
 boolean custom_edition_sounds_decode(
 	byte *tag_cache,
 	unsigned long loaded_bytes,
+	long tag_count,
 	long decoded_offset,
-	unsigned long decoded_limit)
+	unsigned long decoded_limit,
+	void (*progress)(long done, long total))
 {
 	struct sound_definition *sound;
 	int32_t tag_index = NONE;
 	long converted_count = 0;
 	long failed_count = 0;
-	long sound_index = 0;
-	long total_sounds = 0;
 
 	custom_edition_sounds_globals.decoded_limit = decoded_limit;
-	while (custom_edition_cache_tag_next(tag_cache, loaded_bytes, SOUND_DEFINITION_TAG, sizeof(*sound), &tag_index) != NULL)
-		total_sounds++;
-	tag_index = NONE;
 	while ((sound = custom_edition_cache_tag_next(tag_cache, loaded_bytes, SOUND_DEFINITION_TAG, sizeof(*sound), &tag_index)) != NULL)
 	{
 		boolean converted = TRUE;
@@ -475,7 +471,6 @@ boolean custom_edition_sounds_decode(
 				{
 					converted = FALSE;
 				}
-				mcc_loading_pulse();
 			}
 		}
 		if (any || sound->compression != SOUND_COMPRESSION_XBOX_ADPCM)
@@ -492,9 +487,8 @@ boolean custom_edition_sounds_decode(
 			sound->pitch_ranges.count = 0;
 			failed_count++;
 		}
-		sound_index++;
-		if (total_sounds > 0)
-			mcc_loading_update(MCC_LOADING_AUDIO, (unsigned long)sound_index, (unsigned long)total_sounds);
+		if (progress && tag_count > 0)
+			progress(tag_index + 1, tag_count);
 	}
 	if (converted_count || failed_count)
 	{

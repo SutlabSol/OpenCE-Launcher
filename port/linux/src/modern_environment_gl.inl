@@ -5,19 +5,21 @@ struct environment_receiver_uniforms
 {
     GLint frame, camera, projection, radius, reversed_depth, viewport, soft, color;
     GLint reach_min, reach_max;
-    GLint sun_multisampled;
-    GLint clip_offset, sun_frame, sun_color_radius, sun_soft, sun_detail, sun_region, sun_eye, sun_close;
+    GLint sun_multisampled, sun_untinted_strength;
+    GLint clip_offset, sun_frame, sun_color_radius, sun_soft, sun_detail, sun_region, sun_eye, sun_close, sun_contact;
 };
 
 static struct
 {
     GLuint depth, depth_fbo, scene_depth, scene_fbo, caster, receiver;
     GLuint sample_depth, sample_stencil, sample_fbo, resolve_program;
-    int sample_count, resolve_unavailable, offsets_samples;
+    int sample_count, resolve_unavailable, offsets_samples, scene_fbo_complete;
     GLint resolve_clear_depth;
     int size, scene_size[2], copied, count, failed_size, soft, marking;
     GLenum scene_format;
     GLint caster_frame, caster_radius, caster_alpha_map, caster_bones, caster_uv, caster_alpha;
+    GLuint opaque_caster;
+    GLint opaque_frame, opaque_radius, opaque_bones;
     struct environment_receiver_uniforms uniforms;
     GLuint destination, verified_copy_source, checked_handoff_target;
     int viewport[4], multisampled_depth;
@@ -37,18 +39,22 @@ static struct
     GLuint static_depth, object_depth, object_fbo, receiver, static_caster, checked_receiver_target;
     const unsigned char *surface_sky[SHADOW_DRAWS];
     unsigned char surface_tiles[SHADOW_DRAWS];
+    int order[SHADOW_DRAWS], opaque_count;
     struct environment_receiver_uniforms uniforms;
     GLuint far_bsp, far_objects, far_fbo;
     int far_available, drawing_far;
     float far_frame[16];
-    float tint[3];
-    int ready, model, soft, partial;
+    float tint[3], untinted_strength;
+    int ready, model, soft, receiver_filter, partial;
     int writing, sky;
-    int size, valid, projecting, object_checked;
+    unsigned int valid_pose_tiles, retained_tiles;
+    int size, valid, projecting, object_checked, object_maps_clear;
     float frame[16], radius;
     float detail_frame[16], detail_radius, detail[4], region[16], eye[4];
     float close_frame[16], close_radius, close[4];
-    int atlas_tiles, detail_scale, drawing_detail, detail_drawn, static_detail;
+    float contact_frame[16], contact_radius, contact[4];
+    int contact_side, contact_drawn;
+    int atlas_tiles, detail_scale, drawing_detail, detail_drawn, static_detail, detail_covers_near;
     long requested_detail_range;
 } sun;
 
@@ -57,7 +63,7 @@ static struct
 {
     GLuint depth, fbo, receiver;
     int size, layers, layer, rendering, spot_partial, valid_static, checked_layers, mask, soft;
-    float origins[SPOT_SOURCES][4], frames[SPOT_SOURCES][16], colors[SPOT_SOURCES][4], static_frames[FIXTURE_LIMIT][16];
+    float crops[FIXTURE_LIMIT][4], origins[SPOT_SOURCES][4], frames[SPOT_SOURCES][16], colors[SPOT_SOURCES][4], static_frames[FIXTURE_LIMIT][16];
     float camera[16], projection[16];
 } spots;
 static unsigned long long spot_window;
@@ -90,6 +96,7 @@ static void sun_release_far(void)
     if (sun.far_bsp) glDeleteTextures(1,&sun.far_bsp);
     if (sun.far_objects) glDeleteTextures(1,&sun.far_objects);
     sun.far_fbo = sun.far_bsp = sun.far_objects = 0;
+    sun.valid_pose_tiles = 0;
     sun.far_available = 0;
     sun.valid &= ~SUN_TILE_FAR;
 }
@@ -127,6 +134,7 @@ void modern_environment_dispose(void)
     if (environment.sample_fbo) glDeleteFramebuffers(1,&environment.sample_fbo);
     if (environment.resolve_program) glDeleteProgram(environment.resolve_program);
     if (environment.caster) glDeleteProgram(environment.caster);
+    if (environment.opaque_caster) glDeleteProgram(environment.opaque_caster);
     if (environment.receiver) glDeleteProgram(environment.receiver);
     memset(&environment, 0, sizeof(environment));
     environment_drawing = 0;
@@ -167,6 +175,8 @@ static int environment_resize_texture(GLuint *current, GLuint *target, int width
     }
     if (*current) glDeleteTextures(1, current);
     *current = next;
+    if (current == &sun.object_depth || current == &sun.far_objects)
+        sun.valid_pose_tiles = sun.object_maps_clear = 0;
     return 1;
 }
 
@@ -197,8 +207,10 @@ static void environment_receiver_locations(GLuint program, struct environment_re
         u->clip_offset = glGetUniformLocation(program, "clip_offset");
         u->sun_frame = glGetUniformLocation(program, "sun_frame");
         u->sun_color_radius = glGetUniformLocation(program, "sun_color_radius");
+        u->sun_untinted_strength = glGetUniformLocation(program, "sun_untinted_strength");
         u->sun_soft = glGetUniformLocation(program, "sun_soft");
         u->sun_multisampled = glGetUniformLocation(program, "sun_multisampled");
+        u->sun_contact = glGetUniformLocation(program,"sun_contact");
         u->sun_close = glGetUniformLocation(program,"sun_close");
         u->sun_detail = glGetUniformLocation(program, "sun_detail");
     }
@@ -317,8 +329,9 @@ static int environment_resources_for(int projector)
         "if(any(greaterThan(abs(q.xy),vec2(1)))||q.z< -1||q.z>4) discard;\n"
         "vec2 uv=q.xy*.5+.5; float depth=.5-.5*q.z;\n"
         "vec2 gradient=scene_shadow_gradient(normal,frame[0].xyz,frame[1].xyz,-frame[2].xyz);\n"
-        "float shadow=compare_at(uv,depth,gradient);\n"
-        "if(soft!=0){vec2 size=vec2(textureSize(shadow_depth,0)), f=fract(uv*size-0.5), base=uv-f/size;\n"
+        "float shadow;\n"
+        "if(soft!=0) shadow=shadow_environment(shadow_depth,uv,depth,gradient,soft);\n"
+        "else {vec2 size=vec2(textureSize(shadow_depth,0)), f=fract(uv*size-0.5), base=uv-f/size;\n"
         "shadow=mix(mix(compare_at(base,depth+dot(base-uv,gradient),gradient),compare_at(base+vec2(1,0)/size,depth+dot(base+vec2(1,0)/size-uv,gradient),gradient),f.x),\n"
         "mix(compare_at(base+vec2(0,1)/size,depth+dot(base+vec2(0,1)/size-uv,gradient),gradient),compare_at(base+1/size,depth+dot(base+1/size-uv,gradient),gradient),f.x),f.y);}\n"
         "float fade=clamp(1-q.z/4,0,1)*clamp(1+q.z*2,0,1);\n"
@@ -340,6 +353,13 @@ static int environment_resources_for(int projector)
             environment.caster_bones = glGetUniformLocation(environment.caster, "bones");
             environment.caster_uv = glGetUniformLocation(environment.caster, "uv_transform");
             environment.caster_alpha = glGetUniformLocation(environment.caster, "alpha_test");
+            environment.opaque_caster = environment_program(caster_vertex, "#version 330 core\nvoid main(){}");
+            if (environment.opaque_caster)
+            {
+                environment.opaque_frame = glGetUniformLocation(environment.opaque_caster, "frame");
+                environment.opaque_radius = glGetUniformLocation(environment.opaque_caster, "radius");
+                environment.opaque_bones = glGetUniformLocation(environment.opaque_caster, "bones");
+            }
         }
     }
     /* A fixture or flashlight writes its own depth array. It needs the caster
@@ -348,9 +368,10 @@ static int environment_resources_for(int projector)
     if (!environment.receiver)
     {
         const char version[] = "#version 330 core\n";
-        char source[sizeof(receiver_fragment)+sizeof(sun_coverage)+sizeof(scene_receiver)];
+        char source[sizeof(receiver_fragment)+sizeof(shadow_filter)+sizeof(sun_coverage)+sizeof(scene_receiver)];
         strcpy(source,version);
         strcat(source,scene_receiver);
+        strcat(source,shadow_filter);
         strcat(source,sun_coverage);
         strcat(source,receiver_fragment+sizeof(version)-1);
         environment.receiver = environment_program(receiver_vertex,source);
@@ -367,19 +388,25 @@ static int environment_resources_for(int projector)
         sun.static_caster = environment_program(caster_vertex,sun_fragment);
         if (!sun.static_caster) return 0;
     }
-    if (sun.projecting && !sun.receiver)
+    if (sun.projecting && (!sun.receiver || sun.receiver_filter != modern_shadows_filter()))
     {
         static const char sun_extensions[] =
             "#ifdef GL_ARB_texture_gather\n#extension GL_ARB_texture_gather : enable\n#define SUN_GATHER\n#endif\n#define SUN\n";
-        char source[sizeof(receiver_fragment)+sizeof(shadow_filter)+sizeof(sun_coverage)+sizeof(sun_lighting)+sizeof(sun_extensions)+sizeof(scene_receiver)];
+        char filter[48];
+        char source[sizeof(receiver_fragment)+sizeof(shadow_filter)+sizeof(sun_coverage)+sizeof(sun_lighting)+sizeof(sun_extensions)+sizeof(scene_receiver)+sizeof(filter)];
         const char version[] = "#version 330 core\n";
         strcpy(source, version);
         strcat(source,sun_extensions);
+        sun.receiver_filter = modern_shadows_filter();
+        snprintf(filter,sizeof(filter),"#define SUN_FILTER %d\n",sun.receiver_filter);
+        strcat(source,filter);
         strcat(source,scene_receiver);
         strcat(source,shadow_filter);
         strcat(source,sun_coverage);
         strcat(source,sun_lighting);
         strcat(source, receiver_fragment + sizeof(version) - 1);
+        if (sun.receiver) glDeleteProgram(sun.receiver);
+        sun.checked_receiver_target = 0;
         sun.receiver = environment_program(sun_vertex, source);
         if (!sun.receiver) return 0;
         environment_receiver_locations(sun.receiver, &sun.uniforms, 1);
@@ -507,6 +534,7 @@ static int environment_snapshot(void)
         environment.offsets_samples = 0;
         environment.resolve_unavailable = 0;
         environment.scene_depth = 0;
+        environment.scene_fbo_complete = 0;
         sun.checked_receiver_target = environment.checked_handoff_target = 0;
         environment.verified_copy_source = 0;
         environment.copied = 0;
@@ -549,10 +577,15 @@ static int environment_snapshot(void)
     environment.verified_copy_source = 0;
     if (!environment.scene_fbo) return 0;
     glBindFramebuffer(GL_FRAMEBUFFER, environment.scene_fbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, environment.scene_depth, 0);
-    { GLenum none = GL_NONE; glDrawBuffers(1, &none); }
-    glReadBuffer(GL_NONE);
-    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return 0;
+    if (!environment.scene_fbo_complete)
+    {
+        GLenum none = GL_NONE;
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, environment.scene_depth, 0);
+        glDrawBuffers(1, &none);
+        glReadBuffer(GL_NONE);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return 0;
+        environment.scene_fbo_complete = 1;
+    }
     if (samples > 1 && !environment.resolve_unavailable)
     {
         if (resolve_world_depth(samples))
@@ -632,8 +665,16 @@ static void environment_scissor(const float camera[16], const float projection[1
     }
 }
 
+/* The far and contact tiles share one attachment. The remaining tiles
+   share the object atlas, with the close tile below or beside the wide tile. */
+enum { POSED_WIDE = 1, POSED_DETAIL = 2, POSED_CLOSE = 4, POSED_FAR = 8, POSED_CONTACT = 16,
+    POSED_ALL = POSED_WIDE | POSED_DETAIL | POSED_CLOSE | POSED_FAR | POSED_CONTACT };
+
 static int environment_draw_depth(GLuint target)
 {
+    int opaque_count = sun.projecting && !sun.writing ? sun.opaque_count : 0, i;
+    const float *caster_frame;
+    float caster_radius;
     GLuint p = sun.writing ? sun.static_caster : environment.caster;
     GLint frame=environment.caster_frame, radius=environment.caster_radius, alpha_map=environment.caster_alpha_map;
     GLint bones=environment.caster_bones, uv=environment.caster_uv, alpha=environment.caster_alpha, eligible=-1;
@@ -648,14 +689,26 @@ static int environment_draw_depth(GLuint target)
     int draw, success = !failed && (draw_count > 0 || spots.rendering || sun.projecting);
     if (success)
     {
-        glBindFramebuffer(GL_FRAMEBUFFER, target);
         int depth_size = spots.rendering ? spots.size : environment.size;
-        if (sun.detail_scale > 1 && sun.drawing_detail == 1)
-            glViewport(depth_size,0,depth_size*sun.detail_scale,depth_size*sun.detail_scale);
+        int x = sun.drawing_detail * depth_size, y = 0, side = depth_size;
+        int tile = sun.drawing_far ? POSED_FAR : sun.drawing_detail == 8 ? POSED_CONTACT :
+            sun.drawing_detail == 2 ? POSED_CLOSE : sun.drawing_detail == 1 ? POSED_DETAIL : POSED_WIDE;
+        if (sun.retained_tiles & tile) return 1;
+        if (sun.drawing_detail == 8)
+        {
+            x = 0;
+            y = sun.far_available ? sun.size : 0;
+            side = sun.contact_side;
+        }
+        else if (sun.detail_scale > 1 && sun.drawing_detail == 1)
+            side *= sun.detail_scale;
         else if (sun.detail_scale > 1 && sun.drawing_detail == 2)
-            glViewport(0,depth_size,depth_size,depth_size);
-        else
-            glViewport(sun.drawing_detail*depth_size,0,depth_size,depth_size);
+        {
+            x = 0;
+            y = depth_size;
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, target);
+        glViewport(x,y,side,side);
         glClipControl(GL_LOWER_LEFT,GL_ZERO_TO_ONE);
         glDisable(GL_SCISSOR_TEST); glDisable(GL_STENCIL_TEST); glDisable(GL_BLEND);
         glDisable(GL_CULL_FACE); glDisable(GL_POLYGON_OFFSET_FILL);
@@ -669,25 +722,56 @@ static int environment_draw_depth(GLuint target)
             glEnable(GL_SCISSOR_TEST);
             glScissor(sun.drawing_detail ? depth_size : 0,0,side,side);
         }
-        if (!sun.partial && (!sun.drawing_detail || sun.writing) && !spots.spot_partial) glClear(GL_DEPTH_BUFFER_BIT);
+        if (sun.retained_tiles)
+        {
+            glEnable(GL_SCISSOR_TEST);
+            glScissor(x,y,side,side);
+            glClear(GL_DEPTH_BUFFER_BIT);
+        }
+        else
+        {
+            if (sun.drawing_detail==8 && !sun.far_available && !sun.contact_drawn) glClear(GL_DEPTH_BUFFER_BIT);
+            if (!sun.partial && (!sun.drawing_detail || sun.writing) && !spots.spot_partial) glClear(GL_DEPTH_BUFFER_BIT);
+        }
         if (sun.writing)
         {
             glColorMask(GL_TRUE,GL_FALSE,GL_FALSE,GL_FALSE);
             if (!sun.partial) { glClearColor(0,0,0,0); glClear(GL_COLOR_BUFFER_BIT); }
         }
-        glUseProgram(p); glBindVertexArray(vao);
-        glUniformMatrix4fv(frame,1,GL_FALSE,sun.drawing_far ? sun.far_frame : sun.drawing_detail==2 ? sun.close_frame : sun.drawing_detail ? sun.detail_frame : environment.frame);
-        glUniform1f(radius,sun.drawing_far ? modern_environment_sun_outer_radius(environment.radius) : sun.drawing_detail==2 ? sun.close_radius : sun.drawing_detail ? sun.detail_radius : environment.radius);
-        glUniform1i(alpha_map,9);
-        glActiveTexture(GL_TEXTURE9); glBindSampler(9,alpha_sampler);
-        for (draw=0;draw<draw_count;draw++)
+        /* The wide clear also clears detail and close in the shared atlas. */
+        if (sun.detail_covers_near && tile == POSED_WIDE) return 1;
+        caster_frame = sun.drawing_far ? sun.far_frame : sun.drawing_detail==8 ? sun.contact_frame :
+            sun.drawing_detail==2 ? sun.close_frame : sun.drawing_detail ? sun.detail_frame : environment.frame;
+        caster_radius = sun.drawing_far ? modern_environment_sun_outer_radius(environment.radius) :
+            sun.drawing_detail==8 ? sun.contact_radius : sun.drawing_detail==2 ? sun.close_radius :
+            sun.drawing_detail ? sun.detail_radius : environment.radius;
+        glBindVertexArray(vao);
+        if (opaque_count)
         {
-            int mesh=draws[draw].mesh;
+            glUseProgram(environment.opaque_caster);
+            glUniformMatrix4fv(environment.opaque_frame,1,GL_FALSE,caster_frame);
+            glUniform1f(environment.opaque_radius,caster_radius);
+        }
+        for (i=0;i<draw_count;i++)
+        {
+            int mesh;
+            if (i == opaque_count)
+            {
+                previous = -1;
+                glUseProgram(p);
+                glUniformMatrix4fv(frame,1,GL_FALSE,caster_frame);
+                glUniform1f(radius,caster_radius);
+                glUniform1i(alpha_map,9);
+                glActiveTexture(GL_TEXTURE9); glBindSampler(9,alpha_sampler);
+            }
+            draw = opaque_count ? sun.order[i] : i;
+            mesh = draws[draw].mesh;
             if (sun.writing && !(sun.surface_tiles[draw] & (sun.drawing_far ? SUN_TILE_FAR : sun.drawing_detail ? SUN_TILE_DETAIL : SUN_TILE_NEAR))) continue;
             if (!sun.writing && sun.drawing_detail && !(draws[draw].sun_detail & sun.drawing_detail)) continue;
             if (sun.projecting && !sun.writing && !sun.drawing_far && (draws[draw].sun_detail & 4) &&
-                sun.drawing_detail != 1) continue;
-            bind_caster_draw(draw, &previous, bones, uv, alpha);
+                sun.drawing_detail == 0) continue;
+            if (i < opaque_count) bind_caster_draw(draw, &previous, environment.opaque_bones, -1, -1);
+            else bind_caster_draw(draw, &previous, bones, uv, alpha);
             if (sun.writing)
             {
                 const unsigned char *owners=sun.surface_sky[draw];
@@ -808,9 +892,11 @@ int modern_environment_end(int complete, const float camera[16], const float pro
             glBindTextures(9,1,&sun.static_depth); glBindSampler(9,0);
             glUniformMatrix4fv(u->sun_frame,1,GL_FALSE,sun.frame);
             glUniform4fv(u->sun_color_radius,1,(const float[4]){color[0],color[1],color[2],sun.radius});
+            glUniform1f(u->sun_untinted_strength,sun.untinted_strength);
             glUniform1i(u->sun_soft,sun.soft);
             glUniform1i(u->sun_multisampled,environment.multisampled_depth);
             glUniform4fv(u->sun_close,1,sun.close);
+            glUniform4fv(u->sun_contact,1,sun.contact);
             glUniform4fv(u->sun_detail,1,sun.detail);
         }
         else
@@ -863,6 +949,7 @@ static int sun_depth_resources(long detail_range)
         for (sun.atlas_tiles=3; sun.atlas_tiles>0; sun.atlas_tiles--)
             if (environment_resize_texture(&sun.object_depth,&sun.object_fbo,sun.atlas_tiles*environment.size,environment.size,0)) break;
         if (!sun.atlas_tiles) return 0;
+        sun.contact_side = 0;
         sun.detail_scale = 1;
         sun.static_detail = 0;
         sun.size = environment.size;
@@ -895,6 +982,39 @@ static void sun_prepare_detail_range(long range)
         platform_log("GPU: sun shadow detail range %ld world units, %d pixels across",range,sun.size*sun.detail_scale);
     else
         platform_log("GPU: object detail tile unavailable at %d; using the wide sun map",sun.size);
+}
+
+/* Share a sampler with the distant depth map. Its N-by-N lower corner
+   stays at the original address. A near-only view uses the whole texture.
+   A failed resize leaves the distant map attached and usable. */
+static void sun_prepare_contact(int cheaper_filter)
+{
+    GLint limit, viewport[2];
+    int side, offset = sun.far_available ? sun.size : 0;
+    sun.contact_side = 0;
+    if (cheaper_filter || sun.atlas_tiles < 2) return;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE,&limit);
+    glGetIntegerv(GL_MAX_VIEWPORT_DIMS,viewport);
+    for (side=sun.size>2048 ? 6144 : 3*sun.size;side>=sun.size;side=side>sun.size ? sun.size : 0)
+    {
+        if (side>viewport[0] || side>viewport[1] || side+offset>limit) continue;
+        if (!environment_resize_texture(&sun.far_objects,&sun.far_fbo,side,side+offset,0)) continue;
+        sun.contact_side = side;
+        return;
+    }
+}
+
+/* Halve the change in texel pitch on a log scale. Both handoffs overlap,
+   so the original fine texels survive up close and the transition covers
+   several world units at the extended ranges. */
+float modern_environment_sun_contact_extent(float inner, float range)
+{
+    float radial, radius;
+    if (inner<=0.f || !sun.contact_side || !sun.size) return 0.f;
+    radial = modern_sun_detail_extent(range)/(float)sun.detail_scale;
+    if (radial<=inner) return 0.f;
+    radius = sqrtf(inner*radial)*(float)sun.contact_side/(float)sun.size;
+    return radius<range ? radius : range;
 }
 
 /* Only map preparation calls this. Gameplay can keep using near sunlight
@@ -939,7 +1059,7 @@ float modern_environment_sun_detail_radius(void)
 }
 
 /* Return the dirty BSP tiles, SUN_TILES_CACHED on a hit, or zero on failure. */
-int modern_environment_sun_begin(const float frame[16], const float far_origin[3], float radius, const float region[16], const float detail[2], float *object_detail_radius, const float eye[3], const float close[4], int reusable, int sky, int soft)
+int modern_environment_sun_begin(const float frame[16], const float far_origin[3], float radius, const float region[16], const float detail[2], float *object_detail_radius, const float eye[3], const float close[3], const float contact[3], int reusable, int sky, int soft)
 {
     float detail_radius;
     if (drawing || !xgpu_gl_ready()) return 0;
@@ -995,9 +1115,15 @@ int modern_environment_sun_begin(const float frame[16], const float far_origin[3
         memcpy(sun.detail_frame,detail_frame,sizeof(detail_frame));
     }
     sun.close[2] = 0.f;
-    sun.close[3] = close[3];
+    sun.contact[2] = 0.f;
+    sun.contact_radius = contact[2];
+    if (sun.contact_side && contact[2]>0.f)
+        sun_fit_tile(sun.contact_frame,sun.contact,frame,radius,contact,contact[2]);
+    sun.contact[3] = (float)sun.contact_side;
+    sun.close[3] = 1.f;
     if (close[2] > 0.f && sun.atlas_tiles==3)
         sun_fit_tile(sun.close_frame,sun.close,frame,radius,close,close[2]);
+    sun.contact_drawn = 0;
     sun.detail[3] = 1.f/(float)(sun.detail_scale > 1 ? sun.detail_scale+1 : sun.atlas_tiles);
     sun.writing = required & ~sun.valid;
     if (!sun.writing) return SUN_TILES_CACHED;
@@ -1020,11 +1146,48 @@ void modern_environment_sun_surfaces(const unsigned char *owners, int tiles)
     }
 }
 
+/* sun_weights reaches zero at 1.02 radii. Project that sphere onto both
+   axes of the snapped tile used by sun_light. Only a joint BSP and object
+   tile can supply the whole near projection. */
+static int sun_detail_covers_near(void)
+{
+    int i, j;
+    if (!sun.static_detail || !(sun.detail[2] > 0.f)) return 0;
+    for (i=0; i<2; i++)
+    {
+        float center = 0.f, length2 = 0.f, magnitude = 0.f, extent;
+        for (j=0; j<3; j++)
+        {
+            float axis = sun.frame[4*i+j];
+            float term = (sun.eye[j]-sun.frame[12+j])*axis;
+            center += term;
+            magnitude += fabsf(term);
+            length2 += axis*axis;
+        }
+        /* Leave room for rounding before the shader's .495 cutoff.
+           Keep wide depth if large terms cancel in the projection. */
+        center = (center*.5f/sun.radius+.5f-sun.detail[i])*sun.detail[2];
+        extent = .51f*sqrtf(length2/sun.eye[3])*sun.detail[2]/sun.radius;
+        if (!(magnitude < 64.f*sun.radius && fabsf(center)+extent < .4948f)) return 0;
+    }
+    return 1;
+}
+
 /* Flush in bounded batches so dense BSPs and large scenery collections share
    the same map without dropping later casters. Clear each attachment once. */
 static int sun_draw_batch(void)
 {
+    /* An empty tail after a flush still has casters. Static BSP passes
+       can also write depth into the posed maps' attachments. */
+    int empty = !sun.writing && !sun.partial && !draw_count && !failed;
     if (!sun.projecting || !environment_drawing) return 0;
+    if (!sun.partial) sun.detail_covers_near = !sun.writing && sun_detail_covers_near();
+    if (empty && sun.object_maps_clear) return 1;
+    /* The posed tiles share one queue until the batch is flushed. Static
+       surfaces also write sky eligibility, so equal depths need their original order. */
+    sun.opaque_count = !sun.writing && environment.opaque_caster ?
+        shadow_draw_order(sun.order, xgpu_texture_lookup_serial()) : 0;
+    if (sun.opaque_count > 1) order_sun_casters(sun.order, sun.opaque_count, environment.frame);
     if (sun.writing & SUN_TILE_NEAR)
     {
         glBindFramebuffer(GL_FRAMEBUFFER,environment.depth_fbo);
@@ -1077,6 +1240,15 @@ static int sun_draw_batch(void)
         sun.drawing_detail = 0;
         sun.detail_drawn |= tile;
     }
+    if (!sun.writing && ok && sun.contact[2]>0.f && (sun_detail_in_batch & 8))
+    {
+        sun.drawing_detail = 8;
+        ok = environment_draw_depth(sun.far_fbo);
+        sun.contact_drawn = 1;
+        sun.drawing_detail = 0;
+        sun.detail_drawn |= 8;
+    }
+    sun.object_maps_clear = ok && empty;
     sun_detail_in_batch = 0;
     sun.partial = 1;
     draw_count = 0;
@@ -1085,6 +1257,10 @@ static int sun_draw_batch(void)
 
 int modern_environment_sun_static(int complete)
 {
+    /* Static detail borrows one scissored tile. The far BSP clear covers
+       both regions of its shared attachment. The wide BSP has its own depth. */
+    if (sun.writing & SUN_TILE_DETAIL) sun.valid_pose_tiles &= ~POSED_DETAIL;
+    if (sun.writing & SUN_TILE_FAR) sun.valid_pose_tiles &= ~(POSED_FAR | POSED_CONTACT);
     int ok = complete && sun_draw_batch() && glGetError()==GL_NO_ERROR;
     if (ok) sun.valid |= sun.writing;
     glBindFramebuffer(GL_FRAMEBUFFER,environment.depth_fbo);
@@ -1095,19 +1271,83 @@ int modern_environment_sun_static(int complete)
     return ok;
 }
 
-int modern_environment_sun_finish(int complete, const float color[3])
+struct sun_caster_pose
+{
+    int mesh, nodes, tiles, opaque;
+    float matrices[SHADOW_NODES * 16];
+};
+
+/* Compare complete batches in submission order. A changed or removed caster
+   invalidates its old coverage as well as the tiles that receive its new pose. */
+static unsigned int sun_unchanged_object_tiles(void)
+{
+    static struct sun_caster_pose poses[SHADOW_DRAWS];
+    static int last_count, last_detail;
+    static float last_frame[5][16], last_radius[5];
+    const float *frame[] = {environment.frame,sun.detail_frame,sun.close_frame,sun.far_frame,sun.contact_frame};
+    float radius[] = {environment.radius,sun.detail_radius,sun.close_radius,
+        modern_environment_sun_outer_radius(environment.radius),sun.contact_radius};
+    unsigned long serial = xgpu_texture_lookup_serial();
+    /* A detail region that just lost its last caster is cleared by the
+       normal whole-atlas clear, even when no draws visit that region. */
+    unsigned int unchanged = (last_detail & ~sun_detail_in_batch) ? 0 : sun.valid_pose_tiles;
+    int i;
+    for (i=0; i<5; i++)
+    {
+        if (last_radius[i] != radius[i] || memcmp(last_frame[i],frame[i],sizeof(last_frame[i])))
+            unchanged &= ~(1u << i);
+        last_radius[i] = radius[i];
+        memcpy(last_frame[i],frame[i],sizeof(last_frame[i]));
+    }
+    for (i=0; i<draw_count; i++)
+    {
+        struct sun_caster_pose *pose = &poses[i];
+        int detail = draws[i].sun_detail;
+        int tiles = POSED_FAR | ((detail & 4) ? 0 : POSED_WIDE) | ((detail & 3) << 1) |
+            ((detail & 8) ? POSED_CONTACT : 0);
+        int opaque = !draws[i].alpha || (draws[i].opacity_serial && draws[i].opacity_serial == serial);
+        size_t bytes = draws[i].nodes * 16 * sizeof(float);
+        /* A GL name cannot establish that a cutout's texels are unchanged. */
+        if (i >= last_count || !opaque || !pose->opaque || pose->mesh != draws[i].mesh ||
+            pose->nodes != draws[i].nodes || memcmp(pose->matrices,draws[i].matrices,bytes))
+        {
+            unchanged &= ~(tiles | pose->tiles);
+            memcpy(pose->matrices,draws[i].matrices,bytes);
+        }
+        else unchanged &= ~(tiles ^ pose->tiles);
+        pose->mesh = draws[i].mesh;
+        pose->nodes = draws[i].nodes;
+        pose->tiles = tiles;
+        pose->opaque = opaque;
+    }
+    for (; i<last_count; i++) unchanged &= ~poses[i].tiles;
+    last_count = draw_count;
+    last_detail = sun_detail_in_batch;
+    return unchanged;
+}
+
+int modern_environment_sun_finish(int complete, const float color[3], float untinted_strength)
 {
     int required = SUN_TILE_NEAR | (sun.far_available ? SUN_TILE_FAR : 0) | (sun.static_detail ? SUN_TILE_DETAIL : 0);
+    int single_batch = !sun.partial;
+    if (complete && single_batch) sun.retained_tiles = sun_unchanged_object_tiles();
     sun.ready = complete && sun.valid == required && sun_draw_batch();
+    sun.retained_tiles = 0;
     /* Validate the first posed draw on each new target. Later draws use the
        same checked framebuffer and program. Polling the GL worker for an
        error every frame serializes unrelated lighting work ahead of this pass. */
     if (sun.ready && !sun.object_checked)
         sun.object_checked = sun.ready = glGetError() == GL_NO_ERROR;
+    sun.valid_pose_tiles = single_batch && sun.ready ? POSED_ALL : 0;
+    if (sun.detail_covers_near) sun.valid_pose_tiles &= ~POSED_WIDE;
+    sun.detail_covers_near = 0;
+    if (!sun.ready) sun.object_maps_clear = 0;
     if (!(sun.detail_drawn & 1) && !sun.static_detail) sun.detail[2] = 0.f;
+    if (!(sun.detail_drawn & 8)) sun.contact[2] = 0.f;
     if (!(sun.detail_drawn & 2)) sun.close[2] = 0.f;
     sun_detail_caster = 0;
     memcpy(sun.tint,color,sizeof(sun.tint));
+    sun.untinted_strength = untinted_strength;
     sun.partial = sun.projecting = drawing = environment_drawing = draw_count = 0;
     glClipControl(GL_UPPER_LEFT,GL_ZERO_TO_ONE);
     xgpu_gl_end_external_pass();
@@ -1117,8 +1357,8 @@ int modern_environment_sun_finish(int complete, const float color[3])
         if (sun.far_available)
         {
             glBindTextures(4,1,&sun.far_bsp); glBindSampler(4,0);
-            glBindTextures(5,1,&sun.far_objects); glBindSampler(5,0);
         }
+        if (sun.far_available || sun.contact_side) { glBindTextures(5,1,&sun.far_objects); glBindSampler(5,0); }
         glBindTextures(14,1,&sun.static_depth); glBindSampler(14,0);
         glBindTextures(15,1,&sun.object_depth); glBindSampler(15,0);
     }
@@ -1148,7 +1388,7 @@ int modern_environment_sun_interior(const float frame[16], float radius)
         float dx = frame[12] - sun.eye[0];
         float dy = frame[13] - sun.eye[1];
         float dz = frame[14] - sun.eye[2];
-        limit = .875f * modern_environment_sun_detail_radius() - 4.25f * radius;
+        limit = modern_environment_sun_detail_radius() - 4.25f * radius;
         return limit > 0.f && dx*dx + dy*dy + dz*dz <= limit*limit;
     }
     limit = .60f / sun.region[10] - 4.25f * radius / sun.radius;

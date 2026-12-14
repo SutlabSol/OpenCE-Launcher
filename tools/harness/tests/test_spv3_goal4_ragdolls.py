@@ -86,7 +86,7 @@ def test_spv3_goal4_config_docs_ui_and_engine_wiring():
         assert f'"{key}"' in cfg, f"missing {key} in port_config.c"
         assert env_name in cfg and env_name in readme, f"missing {env_name} in cfg/readme"
 
-    assert "#define VIDEO_CHOICES 66" in menu_inl
+    assert "#define VIDEO_CHOICES 67" in menu_inl
     assert "#define VIDEO_ENTRIES 6" in menu_inl
     for label in (
         'L"RAGDOLL PHYSICS:"',

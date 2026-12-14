@@ -88,6 +88,7 @@ boolean menu_tags_pc_chosen(void);
 char const *pc_menu_function_name(long function_index);
 char const *pc_menu_game_data_input_name(long function_index);
 boolean pc_menu_custom_reticle_size(char *value, char *label, unsigned int capacity);
+boolean pc_menu_custom_draw_distance(char *value, unsigned int capacity);
 boolean pc_menu_tag(long tag_index);
 boolean pc_menu_frame_placement(struct bitmap_data const *bitmap, short *x, short *y, short *width, short *height);
 
@@ -286,6 +287,8 @@ struct pc_menu_setting
 	long value_count;
 	char const *values[MAXIMUM_STRINGS];
 	short loaded_index;
+	/* the value to show when the screen is gone back to, else NONE */
+	short kept_index;
 };
 
 /* ---------- globals */
@@ -373,7 +376,7 @@ static char const *const port_function_names[] =
 	"direct ip connect go", "direct ip edit field", "network settings edit a port", "network settings defaults",
 	"load game menu delete request", "load game menu delete finish",
 	"initialize sp level list solo", "dispose sp level list", "solo level set map", "set difficulty",
-	"port settings save", "port settings defaults", "controls binding slot",
+	"port settings save", "port settings defaults", "port settings keep", "controls binding slot",
 	"color picker menu initialize", "color picker menu dispose", "color picker select color",
 	"player profile list initialize", "player profile list dispose", "request del player profile",
 	"final del player profile",
@@ -431,6 +434,7 @@ static char const *const port_function_names[] =
 	"port setup pick spv3 folder", "port setup start", "port setup delete spv3",
 	"port setup delete xbox", "port setup back",
 	"port spv3 coop mp",
+	"port lan direct init", "port lan direct submit", "port lan direct dispose",
 };
 
 /* the PC version's game data functions that the Xbox's have not, from
@@ -468,6 +472,7 @@ static char const *const port_game_data_input_names[] =
 	/* (HDR Calibration's patterns, drawn by the renderer) */
 	"port hdr calibration",
 	"port launchpad update", "port setup update", "port setup text",
+	"port shadow rows",
 };
 
 static struct
@@ -849,6 +854,14 @@ static long spinner_split(struct halo_menu_widget const *widget, boolean values,
 			count += split(values ? value : label, pieces + count);
 		return count;
 	}
+	if (widget->setting && !strcmp(widget->setting, "display.draw_distance") && count < MAXIMUM_STRINGS)
+	{
+		char value[24];
+
+		if (pc_menu_custom_draw_distance(value, sizeof(value)))
+			count += split(value, pieces + count);
+		return count;
+	}
 	if (widget->setting && (!strcmp(widget->setting, "audio.output_device") ||
 		!strcmp(widget->setting, "audio.input_device")))
 	{
@@ -1194,6 +1207,7 @@ static void setting_add(struct halo_menu_widget const *source, long definition_i
 	setting->definition_index = definition_index;
 	setting->setting = source->setting;
 	setting->loaded_index = NONE;
+	setting->kept_index = NONE;
 	setting->value_count = spinner_split(source, TRUE, setting->values);
 }
 

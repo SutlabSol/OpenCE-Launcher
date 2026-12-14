@@ -3,16 +3,18 @@ import re
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from harness import CHECK_FAILED, build, function, mutated, read, run
+from harness import CHECK_FAILED, build, function, mutated, read, run, structure
 
 
 def source():
     emitters = read('port/linux/game/object_emitter_lighting.c')
     sample_types = emitters[emitters.index('struct emitter_sample\n'):emitters.index('static const struct ambient_profile')]
     pool = emitters[emitters.index('enum { EMITTER_LIGHTS'):]
+    pool = pool.replace('#include "model_emission.inl"', read('port/linux/game/model_emission.inl'))
+    pool = function(read('port/linux/game/shader_emission.h'), 'shader_emission') + pool
     poses = function(read('source/interface/first_person_weapons.c'), 'first_person_weapon_adjust_light')
     weapons = re.sub(r'^#include.*$', '', read('port/linux/game/held_weapon_lighting.c'), flags=re.M)
-    return '\n'.join((poses, weapons, sample_types, pool))
+    return '\n'.join((structure(read('port/linux/game/plasma_lighting.h'), 'plasma_shadow_source'), poses, weapons, sample_types, pool))
 
 
 def test_emitters():
@@ -82,3 +84,8 @@ def test_counter_shoulder_guard_is_required():
 
 def test_needler_shoulder_guard_is_required():
     check_shoulder_guard('smoke', 'shoulder Needler uses world needles')
+
+
+def test_model_radiosity():
+    status, output = run(build('object_emitter_lighting', (('under_test.inc', source()),)), 'radiosity')
+    assert status == 0, output

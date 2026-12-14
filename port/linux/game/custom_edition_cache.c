@@ -30,10 +30,11 @@ where its offset falls in their combined offset space.
 #include "cache_file_formats.h"
 #include "cache_subengine.h"
 #include "custom_edition_cache.h"
+#include "map_loading.h"
+#include "modern_shadows.h"
 #include "tag_schema.h"
 #include "map_share.h"
 #include "opensauce_cache.h"
-#include "mcc_loading.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -911,6 +912,16 @@ static boolean custom_edition_cache_tags_validate(
 	return TRUE;
 }
 
+static void custom_edition_sound_progress(long done, long total)
+{
+	map_loading_conversion(.15f + .4f * ((float)done / total));
+}
+
+static void custom_edition_tag_progress(int32_t done, int32_t total)
+{
+	map_loading_conversion(.55f + .2f * ((float)done / total));
+}
+
 /* Makes the tags custom_edition_cache_load loaded into `tag_cache` this
 build's: their resource offsets mapped, their bytes converted, then
 checked as an Xbox map's tags are; then their bitmaps checked, their
@@ -943,7 +954,6 @@ static boolean custom_edition_cache_tags_convert(
 
 	globals->extent_count = 0;
 	globals->extent_virtual_next = COMBINED_TOKEN_BASE;
-	mcc_loading_update(MCC_LOADING_TAGS, 1, 2);
 	if (!custom_edition_cache_remap_resource_offsets_ex(
 		tag_cache,
 		loaded_bytes,
@@ -954,11 +964,10 @@ static boolean custom_edition_cache_tags_convert(
 		return FALSE;
 	}
 	/* (before the conversion, which silences sounds this build cannot play) */
-	mcc_loading_stage(MCC_LOADING_AUDIO);
-	custom_edition_sounds_decode(tag_cache, loaded_bytes, (long)COMBINED_DECODED_OFFSET,
-		COMBINED_TOKEN_BASE - COMBINED_DECODED_OFFSET);
-	mcc_loading_stage(MCC_LOADING_BITMAPS);
-	status = custom_edition_cache_convert(tag_cache, loaded_bytes, report->identity.name, &conversion);
+	custom_edition_sounds_decode(tag_cache, loaded_bytes, report->tag_count, (long)COMBINED_DECODED_OFFSET,
+		COMBINED_TOKEN_BASE - COMBINED_DECODED_OFFSET, custom_edition_sound_progress);
+	map_loading_conversion(.55f);
+	status = custom_edition_cache_convert(tag_cache, loaded_bytes, report->identity.name, &conversion, custom_edition_tag_progress);
 	if (status != _cache_file_status_ok)
 	{
 		error(
@@ -1017,14 +1026,19 @@ static boolean custom_edition_cache_tags_convert(
 		error(_error_silent, "custom edition: the multiplayer score hint names the BACK button where Halo PC names a key");
 	}
 
-	mcc_loading_stage(MCC_LOADING_VALIDATION);
+	map_loading_conversion(.75f);
 	if (!custom_edition_cache_tags_validate(tag_cache, report))
 		return FALSE;
 	loaded_bytes = report->tag_data_bytes + report->resource_tag_bytes;
-	return custom_edition_bitmaps_verify(tag_cache, loaded_bytes) &&
-		custom_edition_reordered_bitmaps_find(tag_cache, loaded_bytes, custom_edition_cache_globals.behaviours) &&
-		custom_edition_scripts_convert(tag_cache, loaded_bytes) &&
-		custom_edition_cache_models_convert(tag_cache, report);
+	map_loading_conversion(.85f);
+	if (!custom_edition_bitmaps_verify(tag_cache, loaded_bytes) ||
+		!custom_edition_reordered_bitmaps_find(tag_cache, loaded_bytes, custom_edition_cache_globals.behaviours) ||
+		!custom_edition_scripts_convert(tag_cache, loaded_bytes))
+	{
+		return FALSE;
+	}
+	map_loading_conversion(.92f);
+	return custom_edition_cache_models_convert(tag_cache, report);
 }
 
 /* Whether Custom Edition maps may run (game.custom_edition) and the map
@@ -1509,6 +1523,7 @@ struct cache_file_tag_header *custom_edition_cache_tags_load(
 
 	assert(!globals->tags_loaded);
 	globals->last_load_error[0] = '\0';
+	map_loading_begin(FALSE, modern_shadows_requested_mode());
 	if (!tag_cache)
 	{
 		char const *reason = custom_edition_unavailable_reason();
@@ -1560,7 +1575,6 @@ struct cache_file_tag_header *custom_edition_cache_tags_load(
 	}
 	error(_error_silent, "custom edition: loading '%s' (build %s)", path, identity.build);
 
-	mcc_loading_update(MCC_LOADING_RESOURCES, 1, 2);
 	for (type = _resource_map_bitmaps; type < NUMBER_OF_RESOURCE_MAP_TYPES; type++)
 	{
 		char resource_path[MAP_PATH_SIZE];
@@ -1583,7 +1597,6 @@ struct cache_file_tag_header *custom_edition_cache_tags_load(
 		globals->resource_maps[type] = &globals->resource_map_storage[type];
 	}
 
-	mcc_loading_stage(MCC_LOADING_TAGS);
 	status = custom_edition_cache_load_ex(
 		&globals->map.source,
 		globals->resource_maps,
@@ -1626,6 +1639,7 @@ struct cache_file_tag_header *custom_edition_cache_tags_load(
 
 		cache_subengine_activate(kind, tag_cache, initial_bytes, path);
 	}
+	map_loading_conversion(.15f);
 	if (!custom_edition_cache_tags_convert(tag_cache, &report))
 	{
 		error(_error_silent, "custom edition: cannot run '%s'", path);
