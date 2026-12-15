@@ -2,6 +2,11 @@
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
+#ifndef _WIN32
+#include <strings.h>
+#define _stricmp strcasecmp
+#define _strnicmp strncasecmp
+#endif
 
 #define CUSTOM_EDITION_MAP_DIRECTORY "d:\\custom_maps\\"
 #define YELO_MAP_DIRECTORY "d:\\yelo_maps\\"

@@ -3,6 +3,11 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#ifndef _WIN32
+#include <strings.h>
+#define _stricmp strcasecmp
+#define _strnicmp strncasecmp
+#endif
 
 #define STOCK_CUSTOM_EDITION_TAG_CACHE_BYTES 0x01700000UL
 #define CUSTOM_EDITION_TAG_CACHE_ADDRESS 0x40440000UL
