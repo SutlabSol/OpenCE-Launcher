@@ -29,6 +29,7 @@ SPV3 Campaign Co-op & Firefight Co-op runtime support:
 #include "memory/data.h"
 #include "networking/network_game_globals.h"
 #include "networking/network_game_manager.h"
+#include "networking/network_server_manager.h"
 #include "objects/objects.h"
 #include "physics/physics.h"
 #include "rasterizer/rasterizer.h"
@@ -251,7 +252,6 @@ static struct
 	boolean active;
 	boolean is_firefight;
 	boolean wipe_triggered;
-	boolean respawn_script_slept;
 	long firefight_lives;
 	long firefight_max_lives;
 	long wipe_grace_ticks;
@@ -287,6 +287,7 @@ static struct
 	short last_sent_sky;
 	short last_sent_bsp;
 	short last_sent_lives;
+	boolean last_sent_wipe;
 	boolean last_light_button;
 	byte last_local_ability_mask;
 	byte last_sent_armor_perm;
@@ -712,7 +713,6 @@ void spv3_coop_on_revert_or_wipe(void)
 	spv3_coop.firefight_lives = spv3_coop.firefight_max_lives;
 	spv3_coop.wipe_triggered = FALSE;
 	spv3_coop.wipe_grace_ticks = SPV3_WIPE_GRACE_TICKS;
-	spv3_coop.respawn_script_slept = FALSE;
 	spv3_coop.last_firefight_player_unit = NONE;
 	spv3_coop.last_sent_armor_unit = NONE;
 	spv3_coop.last_local_ability_mask = 0;
@@ -1319,15 +1319,11 @@ void spv3_coop_post_hs_tick(void)
 	{
 		long hl;
 
-		/* SPV3 Firefight solo scripts toggle cheat_deathless_player and hijack the camera
-		   into a dead_biped respawn loop on host death; use shared Team Lives & co-op spectating instead. */
-		if (!spv3_coop.respawn_script_slept)
-		{
+		/* solo Firefight scripts re-arm deathless_player and hijack the camera */
+		if (!cinematic_in_progress())
 			cheat.deathless_player = FALSE;
-			hs_runtime_port_sleep_script("respawn_player");
-			hs_runtime_port_sleep_script("elite_respawn_watch");
-			spv3_coop.respawn_script_slept = TRUE;
-		}
+		hs_runtime_port_sleep_script("respawn_player");
+		hs_runtime_port_sleep_script("elite_respawn_watch");
 		if (!spv3_coop.flood_checked)
 		{
 			struct scenario *scenario = global_scenario_try_and_get();
@@ -1414,11 +1410,7 @@ void spv3_coop_post_hs_tick(void)
 		{
 			spv3_coop.player_died_once[slot] = TRUE;
 			if (spv3_coop.is_firefight && host_coop)
-			{
-				if (spv3_coop.firefight_max_lives > 0 && spv3_coop.firefight_lives > 0)
-					spv3_coop.firefight_lives--;
 				spv3_coop.player_equipped_unit[slot] = NONE;
-			}
 		}
 		spv3_coop.player_was_alive[slot] = alive;
 
@@ -1604,6 +1596,7 @@ void spv3_coop_post_hs_tick(void)
 		spv3_coop.firefight_max_lives > 0 && spv3_coop.firefight_lives <= 0)
 	{
 		spv3_coop.wipe_triggered = TRUE;
+		spv3_coop.last_sync_tick = NONE;
 		main_lost_map();
 	}
 }
@@ -1672,9 +1665,50 @@ boolean spv3_coop_player_may_respawn(long player_index)
 		return TRUE;
 	if (game_connection() != _game_connection_network_server || !network_coop_active())
 		return TRUE;
+	if (spv3_coop.wipe_triggered)
+		return FALSE;
 	if (spv3_coop.firefight_max_lives <= 0)
 		return TRUE;
 	return spv3_coop.firefight_lives > 0;
+}
+
+void spv3_coop_note_player_respawned(long player_index)
+{
+	(void)player_index;
+	if (!spv3_coop.active || !spv3_coop.is_firefight)
+		return;
+	if (game_connection() != _game_connection_network_server || !network_coop_active())
+		return;
+	if (spv3_coop.firefight_max_lives > 0 && spv3_coop.firefight_lives > 0)
+	{
+		spv3_coop.firefight_lives--;
+		spv3_coop.last_sync_tick = NONE;
+	}
+}
+
+boolean spv3_coop_handle_lost_map(void)
+{
+	if (!spv3_coop.active || !spv3_coop.is_firefight)
+		return FALSE;
+	if (game_connection() != _game_connection_network_server || !network_coop_active())
+		return FALSE;
+
+	if (spv3_coop.firefight_max_lives > 0 &&
+		(spv3_coop.firefight_lives <= 0 || spv3_coop.wipe_triggered))
+	{
+		spv3_coop.wipe_triggered = TRUE;
+		spv3_coop.last_sync_tick = NONE;
+		network_game_server_port_cooperative_won(NULL);
+		return TRUE;
+	}
+
+	/* leave grace at 0 so an immediate 0-lives wipe still triggers the banner */
+	spv3_coop.wipe_triggered = FALSE;
+	spv3_coop.wipe_grace_ticks = 0;
+	players_respawn_at_checkpoint();
+	if (players_are_all_dead())
+		main_lost_map();
+	return TRUE;
 }
 
 boolean spv3_coop_suppress_dead_camera(void)
@@ -1746,7 +1780,12 @@ void spv3_coop_hud_draw(short local_player_index)
 	font = font_definition_get(font_index);
 	height = (short)(font->ascending_height + font->descending_height);
 
-	if (spv3_coop.firefight_max_lives <= 0)
+	if (spv3_coop.wipe_triggered)
+	{
+		usnprintf(text, NUMBEROF(text) - 1, L"FIREFIGHT: GAME OVER");
+		color.red = 1.0f; color.green = 0.25f; color.blue = 0.25f;
+	}
+	else if (spv3_coop.firefight_max_lives <= 0)
 	{
 		usnprintf(text, NUMBEROF(text) - 1, L"FIREFIGHT LIVES: UNLIMITED");
 		color.red = 0.72f; color.green = 0.94f; color.blue = 1.0f;
@@ -1807,6 +1846,7 @@ void spv3_coop_host_tick(void)
 		spv3_coop.last_sent_lm != lm_idx ||
 		spv3_coop.last_sent_sky != sky_idx ||
 		spv3_coop.last_sent_lives != (short)spv3_coop.firefight_lives ||
+		spv3_coop.last_sent_wipe != spv3_coop.wipe_triggered ||
 		spv3_coop.last_sent_loadout_seq != spv3_coop.loadout_ui_seq ||
 		spv3_coop.last_sent_host_loadout != spv3_coop.host_loadout ||
 		memcmp(spv3_coop.last_sent_flashlight_on, spv3_coop.flashlight_on, sizeof(spv3_coop.flashlight_on)) != 0 ||
@@ -1840,6 +1880,7 @@ void spv3_coop_host_tick(void)
 	spv3_coop.last_sent_lm = lm_idx;
 	spv3_coop.last_sent_sky = sky_idx;
 	spv3_coop.last_sent_lives = (short)spv3_coop.firefight_lives;
+	spv3_coop.last_sent_wipe = spv3_coop.wipe_triggered;
 	spv3_coop.last_sent_loadout_seq = spv3_coop.loadout_ui_seq;
 	spv3_coop.last_sent_host_loadout = spv3_coop.host_loadout;
 	csmemcpy(spv3_coop.last_sent_flashlight_on, spv3_coop.flashlight_on, sizeof(spv3_coop.last_sent_flashlight_on));

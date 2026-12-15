@@ -4,6 +4,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef _WIN32
+#include <strings.h>
+#define _stricmp strcasecmp
+#define _strnicmp strncasecmp
+#endif
+
 typedef signed char sbyte;
 typedef unsigned char byte;
 typedef short int16;
@@ -63,9 +69,247 @@ typedef struct real_matrix4x3 {
 #endif
 
 #define SPV3_RAGDOLL_FIXED_DT (1.0f / 60.0f)
+#define SPV3_RAGDOLL_GRAVITY_WU 3.20866f
 #define SPV3_RAGDOLL_MAX_MOVING_SECONDS 6.0f
 
+#include "types.inc"
+
+#define FLAG(b) (1u << (b))
+#define TEST_FLAG(v, b) (((v) & FLAG(b)) != 0)
+
+enum
+{
+	_game_connection_local = 0,
+	_game_connection_network_client = 1,
+	_game_connection_network_server = 2,
+	_object_mask_scenery = 1 << 6,
+	_object_connected_to_map_bit = 0,
+	_object_outside_of_map_bit = 1,
+};
+
+struct object_datum
+{
+	long definition_index;
+	struct
+	{
+		unsigned long flags;
+		long parent_object_index;
+		real_point3d position;
+		real_vector3d forward;
+		real_vector3d up;
+		real_point3d bounding_sphere_center;
+	} object;
+};
+
+struct object_iterator
+{
+	long index;
+	int cursor;
+};
+
+static struct spv3_ragdoll_body spv3_ragdoll_pool[SPV3_RAGDOLL_MAX_ACTIVE];
+static struct spv3_loose_prop spv3_loose_prop_pool[SPV3_LOOSE_PROP_MAX];
+static struct spv3_swaying_plant spv3_plant_pool[SPV3_PLANT_MAX];
+static boolean spv3_world_physics_enabled = TRUE;
+static boolean spv3_ragdoll_rendering = TRUE;
+static short spv3_ragdoll_last_bsp = NONE;
+static real global_gravity = 0.0035651792f;
+
+static short mock_connection = _game_connection_local;
+static boolean mock_in_progress = TRUE;
+static boolean mock_physics_active = TRUE;
+static boolean mock_has_bsp = TRUE;
+static short mock_bsp_idx = 0;
+static struct object_datum mock_objects[8];
+static boolean mock_object_present[8];
+static boolean mock_force_outside_once = FALSE;
+static int mock_set_pos_calls = 0;
+static real_point3d mock_last_set_pos;
+static real_vector3d mock_last_set_fwd;
+static real_vector3d mock_last_set_up;
+static int mock_acquire_calls = 0;
+
+static short game_connection(void) { return mock_connection; }
+static boolean game_in_progress(void) { return mock_in_progress; }
+static void *global_structure_bsp_get(void) { return mock_has_bsp ? (void *)1 : NULL; }
+static short global_structure_bsp_index_get(void) { return mock_bsp_idx; }
+static boolean spv3_physics_mode_active(void) { return mock_physics_active; }
+static void spv3_ragdoll_sync_config(boolean *out_enabled) { if (out_enabled) *out_enabled = TRUE; }
+static void spv3_ragdoll_reset(void)
+{
+	memset(spv3_ragdoll_pool, 0, sizeof(spv3_ragdoll_pool));
+	memset(spv3_loose_prop_pool, 0, sizeof(spv3_loose_prop_pool));
+	memset(spv3_plant_pool, 0, sizeof(spv3_plant_pool));
+}
+static struct object_datum *object_try_and_get(long idx)
+{
+	return (idx >= 0 && idx < 8 && mock_object_present[idx]) ? &mock_objects[idx] : NULL;
+}
+static struct object_datum *object_try_and_get_and_verify_type(long idx, unsigned long mask)
+{
+	(void)mask;
+	return object_try_and_get(idx);
+}
+static void object_iterator_new(struct object_iterator *iter, unsigned long mask, unsigned long flags)
+{
+	(void)mask;
+	(void)flags;
+	iter->cursor = 0;
+	iter->index = NONE;
+}
+static struct object_datum *object_iterator_next(struct object_iterator *iter)
+{
+	while (iter->cursor < 8)
+	{
+		int slot = iter->cursor++;
+		if (mock_object_present[slot])
+		{
+			iter->index = slot;
+			return &mock_objects[slot];
+		}
+	}
+	return NULL;
+}
+static void object_set_position(
+	long idx,
+	real_point3d const *pos,
+	real_vector3d const *fwd,
+	real_vector3d const *up)
+{
+	struct object_datum *obj = object_try_and_get(idx);
+	mock_set_pos_calls++;
+	if (pos) mock_last_set_pos = *pos;
+	if (fwd) mock_last_set_fwd = *fwd;
+	if (up) mock_last_set_up = *up;
+	if (!obj) return;
+	if (pos) obj->object.position = *pos;
+	if (fwd) obj->object.forward = *fwd;
+	if (up) obj->object.up = *up;
+	if (mock_force_outside_once)
+	{
+		mock_force_outside_once = FALSE;
+		obj->object.flags |= FLAG(_object_outside_of_map_bit);
+	}
+	else
+	{
+		obj->object.flags &= ~FLAG(_object_outside_of_map_bit);
+	}
+}
+static struct spv3_loose_prop *spv3_loose_prop_acquire(long idx, struct object_datum const *obj, boolean is_item)
+{
+	(void)idx; (void)obj; (void)is_item;
+	mock_acquire_calls++;
+	return NULL;
+}
+static boolean spv3_prop_engine_collide(
+	void *ctx,
+	long ignore_object_index,
+	real_point3d const *start,
+	real_vector3d const *delta,
+	real_point3d *hit_point,
+	real_vector3d *hit_normal);
+
 #include "under_test.inc"
+
+static boolean spv3_prop_engine_collide(
+	void *ctx,
+	long ignore_object_index,
+	real_point3d const *start,
+	real_vector3d const *delta,
+	real_point3d *hit_point,
+	real_vector3d *hit_normal)
+{
+	real end_z;
+	(void)ctx;
+	(void)ignore_object_index;
+	end_z = start->z + delta->k;
+	if (start->z >= 0.0f && end_z <= 0.0f && delta->k < -1.0e-6f)
+	{
+		real t = -start->z / delta->k;
+		t = PIN(t, 0.0f, 1.0f);
+		hit_point->x = start->x + delta->i * t;
+		hit_point->y = start->y + delta->j * t;
+		hit_point->z = 0.0f;
+		hit_normal->i = 0.0f; hit_normal->j = 0.0f; hit_normal->k = 1.0f;
+		return TRUE;
+	}
+	if (start->z < 0.0f && end_z <= 0.0f)
+	{
+		hit_point->x = start->x;
+		hit_point->y = start->y;
+		hit_point->z = 0.0f;
+		hit_normal->i = 0.0f; hit_normal->j = 0.0f; hit_normal->k = 1.0f;
+		return TRUE;
+	}
+	return FALSE;
+}
+
+static boolean slope45_collide(
+	void *ctx,
+	long ignore_object_index,
+	real_point3d const *start,
+	real_vector3d const *delta,
+	real_point3d *hit_point,
+	real_vector3d *hit_normal)
+{
+	real inv_sqrt2 = 0.70710678f;
+	real n_x = 0.0f, n_y = 0.0f, n_z = inv_sqrt2;
+	/* Plane n_x * x + n_z * z = 0 where n_x = inv_sqrt2, n_z = inv_sqrt2 -> z = -x, so slope z=-x */
+	real s0, s1;
+	(void)ctx; (void)ignore_object_index; (void)n_y;
+	n_x = inv_sqrt2;
+	s0 = n_x * start->x + n_z * start->z;
+	s1 = n_x * (start->x + delta->i) + n_z * (start->z + delta->k);
+	if (s0 >= 0.0f && s1 <= 0.0f && (s0 - s1) > 1.0e-6f)
+	{
+		real t = PIN(s0 / (s0 - s1), 0.0f, 1.0f);
+		hit_point->x = start->x + delta->i * t;
+		hit_point->y = start->y + delta->j * t;
+		hit_point->z = start->z + delta->k * t;
+		hit_normal->i = n_x; hit_normal->j = 0.0f; hit_normal->k = n_z;
+		return TRUE;
+	}
+	if (s0 < 0.0f)
+	{
+		hit_point->x = start->x;
+		hit_point->y = start->y;
+		hit_point->z = -start->x;
+		hit_normal->i = n_x; hit_normal->j = 0.0f; hit_normal->k = n_z;
+		return TRUE;
+	}
+	return FALSE;
+}
+
+static void reset_scenery_fixture(void)
+{
+	spv3_ragdoll_reset();
+	mock_connection = _game_connection_local;
+	mock_in_progress = TRUE;
+	mock_physics_active = TRUE;
+	mock_has_bsp = TRUE;
+	mock_bsp_idx = 0;
+	spv3_world_physics_enabled = TRUE;
+	spv3_ragdoll_rendering = TRUE;
+	spv3_ragdoll_last_bsp = 0;
+	global_gravity = 0.0035651792f;
+	memset(mock_objects, 0, sizeof(mock_objects));
+	memset(mock_object_present, 0, sizeof(mock_object_present));
+	mock_force_outside_once = FALSE;
+	mock_set_pos_calls = 0;
+	mock_acquire_calls = 0;
+}
+
+static void init_mock_scenery_object(long idx, real_point3d pos)
+{
+	memset(&mock_objects[idx], 0, sizeof(mock_objects[idx]));
+	mock_object_present[idx] = TRUE;
+	mock_objects[idx].definition_index = 42;
+	mock_objects[idx].object.flags = FLAG(_object_connected_to_map_bit);
+	mock_objects[idx].object.parent_object_index = NONE;
+	mock_objects[idx].object.position = pos;
+	mock_objects[idx].object.forward.i = 1.0f;
+	mock_objects[idx].object.up.k = 1.0f;
+}
 
 static boolean floor_collide(
 	void *ctx,
@@ -417,10 +661,14 @@ static int test_loose_scenery_and_prop_solver(void)
 		return 1;
 	}
 
-	/* Second blast after >= 6.0s auto-sleep resets moving_sec and re-wakes prop */
+	/* Second blast after >= 6.0s grounded auto-sleep resets moving_sec and re-wakes prop */
 	crate.awake = TRUE;
+	crate.grounded = TRUE;
+	crate.pos.z = 0.25f;
 	crate.moving_sec = 5.99f;
 	crate.vel.i = 0.05f;
+	crate.vel.j = 0.0f;
+	crate.vel.k = 0.0f;
 	for (step = 0; step < 4 && crate.awake; ++step) {
 		spv3_prop_solve_step(&crate, SPV3_RAGDOLL_FIXED_DT, 3.20866f, floor_collide, NULL);
 	}
@@ -443,6 +691,274 @@ static int test_loose_scenery_and_prop_solver(void)
 			return 1;
 		}
 	}
+	return 0;
+}
+
+static int test_scenery_flush_and_airborne_nosleep(void)
+{
+	struct spv3_loose_prop crate;
+	real_point3d com;
+	real_vector3d ext;
+	int step;
+
+	/* Bottom-pivoted tall crate: local_center = (0,0,0.35), half_extents = (0.30, 0.20, 0.35) */
+	memset(&crate, 0, sizeof(crate));
+	crate.active = TRUE;
+	crate.awake = TRUE;
+	crate.object_index = 1;
+	crate.node_count = 1;
+	crate.mass_kg = 25.0f;
+	crate.local_center.z = 0.35f;
+	crate.half_extents.i = 0.30f;
+	crate.half_extents.j = 0.20f;
+	crate.half_extents.k = 0.35f;
+	crate.radius = 0.20f;
+	crate.pos.z = 0.8f;
+	crate.init_pos = crate.pos;
+	crate.rot.forward.i = 1.0f;
+	crate.rot.left.j = 1.0f;
+	crate.rot.up.k = 1.0f;
+	crate.init_rot = crate.rot;
+
+	/* 1. Upright (0 deg): bottom-pivoted origin rests flush at pos.z = 0.0 */
+	for (step = 0; step < 300 && crate.awake; ++step)
+		spv3_prop_solve_step(&crate, SPV3_RAGDOLL_FIXED_DT, 3.20866f, floor_collide, NULL);
+	spv3_prop_world_aabb(&crate, &com, &ext);
+	if (crate.awake || !crate.grounded ||
+		!assert_near(crate.pos.z, 0.0f, 0.002f, "upright pos.z") ||
+		!assert_near(com.z - ext.k, 0.0f, 0.002f, "upright world bottom"))
+		return 1;
+
+	/* 2. Sideways (90 deg pitch around Y: local up -> +X, forward -> -Z): half_extents along Z is hx=0.30, pos.z = 0.30 */
+	crate.awake = TRUE;
+	crate.grounded = FALSE;
+	crate.pos.x = 0.0f; crate.pos.y = 0.0f; crate.pos.z = 0.8f;
+	crate.vel.i = crate.vel.j = crate.vel.k = 0.0f;
+	crate.ang_vel.i = crate.ang_vel.j = crate.ang_vel.k = 0.0f;
+	crate.moving_sec = 0.0f; crate.sleep_timer = 0.0f;
+	crate.rot.forward.i = 0.0f; crate.rot.forward.j = 0.0f; crate.rot.forward.k = -1.0f;
+	crate.rot.left.i    = 0.0f; crate.rot.left.j    = 1.0f; crate.rot.left.k    =  0.0f;
+	crate.rot.up.i      = 1.0f; crate.rot.up.j      = 0.0f; crate.rot.up.k      =  0.0f;
+	for (step = 0; step < 300 && crate.awake; ++step)
+		spv3_prop_solve_step(&crate, SPV3_RAGDOLL_FIXED_DT, 3.20866f, floor_collide, NULL);
+	spv3_prop_world_aabb(&crate, &com, &ext);
+	if (crate.awake || !crate.grounded ||
+		!assert_near(crate.pos.z, 0.30f, 0.002f, "sideways pos.z") ||
+		!assert_near(com.z - ext.k, 0.0f, 0.002f, "sideways world bottom"))
+		return 1;
+
+	/* 3. Upside-down (180 deg around X: local up -> -Z): pivot sits at top -> pos.z = 0.70, world bottom = 0.0 */
+	crate.awake = TRUE;
+	crate.grounded = FALSE;
+	crate.pos.x = 0.0f; crate.pos.y = 0.0f; crate.pos.z = 1.2f;
+	crate.vel.i = crate.vel.j = crate.vel.k = 0.0f;
+	crate.ang_vel.i = crate.ang_vel.j = crate.ang_vel.k = 0.0f;
+	crate.moving_sec = 0.0f; crate.sleep_timer = 0.0f;
+	crate.rot.forward.i = 1.0f; crate.rot.forward.j =  0.0f; crate.rot.forward.k =  0.0f;
+	crate.rot.left.i    = 0.0f; crate.rot.left.j    = -1.0f; crate.rot.left.k    =  0.0f;
+	crate.rot.up.i      = 0.0f; crate.rot.up.j      =  0.0f; crate.rot.up.k      = -1.0f;
+	for (step = 0; step < 300 && crate.awake; ++step)
+		spv3_prop_solve_step(&crate, SPV3_RAGDOLL_FIXED_DT, 3.20866f, floor_collide, NULL);
+	spv3_prop_world_aabb(&crate, &com, &ext);
+	if (crate.awake || !crate.grounded ||
+		!assert_near(crate.pos.z, 0.70f, 0.002f, "upside-down pos.z") ||
+		!assert_near(com.z - ext.k, 0.0f, 0.002f, "upside-down world bottom"))
+		return 1;
+
+	/* 4. 45-degree sloped floor clearance: min signed distance along normal equals support_distance */
+	crate.awake = TRUE;
+	crate.grounded = FALSE;
+	crate.pos.x = 0.0f; crate.pos.y = 0.0f; crate.pos.z = 0.6f;
+	crate.vel.i = crate.vel.j = crate.vel.k = 0.0f;
+	crate.ang_vel.i = crate.ang_vel.j = crate.ang_vel.k = 0.0f;
+	crate.rot.forward.i = 1.0f; crate.rot.forward.j = 0.0f; crate.rot.forward.k = 0.0f;
+	crate.rot.left.i    = 0.0f; crate.rot.left.j    = 1.0f; crate.rot.left.k    = 0.0f;
+	crate.rot.up.i      = 0.0f; crate.rot.up.j      = 0.0f; crate.rot.up.k      = 1.0f;
+	spv3_prop_solve_step(&crate, SPV3_RAGDOLL_FIXED_DT, 3.20866f, slope45_collide, NULL);
+	spv3_prop_world_aabb(&crate, &com, &ext);
+	{
+		real_vector3d slope_n = { 0.70710678f, 0.0f, 0.70710678f };
+		real signed_dist = slope_n.i * com.x + slope_n.k * com.z;
+		real expected_support = spv3_prop_support_distance(&crate, &slope_n);
+		if (signed_dist < expected_support - 0.005f)
+		{
+			fprintf(stderr, "FAIL sloped-floor clearance sank (signed=%.4f support=%.4f)\n",
+				signed_dist, expected_support);
+			return 1;
+		}
+	}
+
+	/* 5. Never sleep while airborne: apex vel=0 AND moving_sec >= 6.0s both keep awake until grounded */
+	crate.awake = TRUE;
+	crate.grounded = FALSE;
+	crate.pos.x = 0.0f; crate.pos.y = 0.0f; crate.pos.z = 8.0f;
+	crate.init_pos = crate.pos;
+	crate.vel.i = crate.vel.j = crate.vel.k = 0.0f;
+	crate.ang_vel.i = crate.ang_vel.j = crate.ang_vel.k = 0.0f;
+	crate.moving_sec = 5.99f;
+	crate.sleep_timer = 0.44f;
+	for (step = 0; step < 100; ++step)
+	{
+		spv3_prop_solve_step(&crate, SPV3_RAGDOLL_FIXED_DT, 3.20866f, floor_collide, NULL);
+		if (!crate.awake || crate.sleep_timer != 0.0f)
+		{
+			fprintf(stderr, "FAIL airborne prop slept in mid-air at step=%d z=%.3f\n", step, crate.pos.z);
+			return 1;
+		}
+	}
+	/* Now let it finish falling to z=0 and confirm it does sleep once grounded */
+	for (step = 0; step < 300 && crate.awake; ++step)
+		spv3_prop_solve_step(&crate, SPV3_RAGDOLL_FIXED_DT, 3.20866f, floor_collide, NULL);
+	if (crate.awake || !crate.grounded || !assert_near(crate.pos.z, 0.0f, 0.026f, "landed after long fall"))
+		return 1;
+	return 0;
+}
+
+static int test_scenery_tick_sync_and_rollback(void)
+{
+	real_point3d start_pos = { 0.0f, 0.0f, 2.0f };
+	real_point3d prev_pos;
+	struct spv3_loose_prop *prop;
+
+	reset_scenery_fixture();
+	init_mock_scenery_object(0, start_pos);
+	prop = &spv3_loose_prop_pool[0];
+	prop->active = TRUE;
+	prop->awake = TRUE;
+	prop->grounded = FALSE;
+	prop->is_item = FALSE;
+	prop->object_index = 0;
+	prop->definition_index = 42;
+	prop->node_count = 1;
+	prop->mass_kg = 30.0f;
+	prop->local_center.z = 0.3f;
+	prop->half_extents.i = 0.3f; prop->half_extents.j = 0.3f; prop->half_extents.k = 0.3f;
+	prop->radius = 0.3f;
+	prop->pos = start_pos;
+	prop->init_pos = start_pos;
+	prop->rot.forward.i = 1.0f; prop->rot.left.j = 1.0f; prop->rot.up.k = 1.0f;
+	prop->init_rot = prop->rot;
+	prop->vel.i = 1.0f;
+
+	/* 1. Normal tick calls object_set_position() and keeps real object_datum synced */
+	spv3_ragdoll_scenery_tick();
+	if (mock_set_pos_calls != 1 || prop->pos.x <= 0.01f ||
+		!assert_near(mock_last_set_pos.x, prop->pos.x, 1.0e-5f, "last_set_pos x") ||
+		!assert_near(mock_last_set_fwd.i, prop->rot.forward.i, 1.0e-5f, "last_set_fwd i") ||
+		!assert_near(mock_last_set_up.k, prop->rot.up.k, 1.0e-5f, "last_set_up k") ||
+		!assert_near(mock_objects[0].object.position.x, prop->pos.x, 1.0e-5f, "synced obj x") ||
+		!assert_near(mock_objects[0].object.position.z, prop->pos.z, 1.0e-5f, "synced obj z"))
+		return 1;
+
+	/* 2. Out-of-map rollback: if object_set_position sets _object_outside_of_map_bit, roll back & zero lateral vel */
+	prev_pos = prop->pos;
+	mock_force_outside_once = TRUE;
+	spv3_ragdoll_scenery_tick();
+	if (!assert_near(prop->pos.x, prev_pos.x, 1.0e-5f, "rollback pos.x") ||
+		!assert_near(prop->pos.z, prev_pos.z, 1.0e-5f, "rollback pos.z") ||
+		!assert_near(prop->vel.i, 0.0f, 1.0e-5f, "rollback zeroes lateral vel") ||
+		TEST_FLAG(mock_objects[0].object.flags, _object_outside_of_map_bit) ||
+		!prop->awake)
+	{
+		fprintf(stderr, "FAIL out-of-map rollback failed (awake=%d flags=0x%lx)\n",
+			(int)prop->awake, mock_objects[0].object.flags);
+		return 1;
+	}
+
+	/* 3. Disconnected object pre-commit guard: skip object_set_position and revert solver step */
+	mock_objects[0].object.flags &= ~FLAG(_object_connected_to_map_bit);
+	prev_pos = prop->pos;
+	mock_set_pos_calls = 0;
+	spv3_ragdoll_scenery_tick();
+	if (mock_set_pos_calls != 0 || !assert_near(prop->pos.z, prev_pos.z, 1.0e-5f, "disconnected rollback"))
+	{
+		fprintf(stderr, "FAIL pre-commit connected check did not block object_set_position\n");
+		return 1;
+	}
+	return 0;
+}
+
+static int test_scenery_coop_client_and_stack_wake(void)
+{
+	real_point3d low_pos = { 0.0f, 0.0f, 0.0f };
+	real_point3d high_pos = { 0.05f, 0.0f, 0.60f };
+	real_point3d side_pos = { 3.0f, 0.0f, 0.60f };
+	real_point3d item_pos = { 1.0f, 1.0f, 0.5f };
+	real_point3d center = { 0.0f, 0.0f, 0.0f };
+	real rad = 0.1f;
+	struct spv3_loose_prop *low;
+	struct spv3_loose_prop *high;
+	struct spv3_loose_prop *side;
+	struct spv3_loose_prop *item;
+	int tick;
+
+	/* 1. Scenery props vs item props: matrix override + client non-authority */
+	reset_scenery_fixture();
+	init_mock_scenery_object(0, low_pos);
+	low = &spv3_loose_prop_pool[0];
+	low->active = TRUE; low->awake = TRUE; low->grounded = TRUE; low->is_item = FALSE;
+	low->object_index = 0; low->definition_index = 42; low->node_count = 1;
+	low->mass_kg = 25.0f;
+	low->local_center.z = 0.30f;
+	low->half_extents.i = 0.40f; low->half_extents.j = 0.40f; low->half_extents.k = 0.30f;
+	low->pos = low_pos; low->init_pos = low_pos;
+	low->rot.forward.i = 1.0f; low->rot.left.j = 1.0f; low->rot.up.k = 1.0f; low->init_rot = low->rot;
+	low->vel.i = 4.0f;
+
+	item = &spv3_loose_prop_pool[3];
+	item->active = TRUE; item->awake = TRUE; item->is_item = TRUE;
+	item->object_index = 3; item->definition_index = 42; item->node_count = 1;
+	item->bounds_center = item_pos; item->bounds_radius = 0.4f;
+
+	if (spv3_ragdoll_node_matrices(0) != NULL ||
+		spv3_ragdoll_adjust_bounding_sphere(0, &center, &rad))
+	{
+		fprintf(stderr, "FAIL scenery prop must not override node_matrices or adjust_bounding_sphere\n");
+		return 1;
+	}
+	if (spv3_ragdoll_node_matrices(3) == NULL ||
+		!spv3_ragdoll_adjust_bounding_sphere(3, &center, &rad))
+	{
+		fprintf(stderr, "FAIL is_item prop lost node_matrices or bounding_sphere override\n");
+		return 1;
+	}
+
+	mock_connection = _game_connection_network_client;
+	spv3_ragdoll_scenery_tick();
+	if (mock_set_pos_calls != 0 || !assert_near(low->pos.x, 0.0f, 1.0e-5f, "client must not step scenery"))
+		return 1;
+
+	/* 2. Co-op host / solo: moving lower prop wakes stacked upper prop while distant side prop sleeps */
+	mock_connection = _game_connection_network_server;
+	init_mock_scenery_object(1, high_pos);
+	high = &spv3_loose_prop_pool[1];
+	*high = *low;
+	high->awake = FALSE; high->grounded = TRUE;
+	high->object_index = 1;
+	high->pos = high_pos; high->init_pos = high_pos;
+	high->vel.i = high->vel.j = high->vel.k = 0.0f;
+
+	init_mock_scenery_object(2, side_pos);
+	side = &spv3_loose_prop_pool[2];
+	*side = *high;
+	side->object_index = 2;
+	side->pos = side_pos; side->init_pos = side_pos;
+
+	spv3_ragdoll_scenery_tick();
+	if (!high->awake || high->grounded || side->awake)
+	{
+		fprintf(stderr, "FAIL stack wake (high.awake=%d high.grounded=%d side.awake=%d)\n",
+			(int)high->awake, (int)high->grounded, (int)side->awake);
+		return 1;
+	}
+
+	/* Disable lateral velocity on lower crate? No, low already moved; let upper crate fall onto z=0 floor */
+	for (tick = 0; tick < 180 && high->awake; ++tick)
+		spv3_ragdoll_scenery_tick();
+	if (!assert_near(high->pos.z, 0.0f, 0.005f, "woken stacked prop falls to floor") ||
+		!assert_near(mock_objects[1].object.position.z, 0.0f, 0.005f, "woken object_set_position z") ||
+		mock_acquire_calls != 0)
+		return 1;
 	return 0;
 }
 
@@ -692,6 +1208,15 @@ int main(int argc, char **argv)
 	}
 	if (strcmp(argv[1], "nan-safety") == 0) {
 		return test_nan_safety();
+	}
+	if (strcmp(argv[1], "scenery-flush-and-airborne-nosleep") == 0) {
+		return test_scenery_flush_and_airborne_nosleep();
+	}
+	if (strcmp(argv[1], "scenery-tick-sync-and-rollback") == 0) {
+		return test_scenery_tick_sync_and_rollback();
+	}
+	if (strcmp(argv[1], "scenery-coop-client-and-stack-wake") == 0) {
+		return test_scenery_coop_client_and_stack_wake();
 	}
 	fprintf(stderr, "unknown subtest: %s\n", argv[1]);
 	return 2;

@@ -84,6 +84,7 @@ static void subengine_spv3_on_post_hs_tick(void)
 {
 	opensauce_hs_tick();
 	spv3_coop_post_hs_tick();
+	spv3_ragdoll_scenery_tick();
 	ce_lua_on_tick();
 }
 

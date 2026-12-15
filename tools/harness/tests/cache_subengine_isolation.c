@@ -105,6 +105,7 @@ static void opensauce_hs_tick(void) { test_os_tick_calls++; }
 static void spv3_coop_initialize_for_new_map(void) { test_spv3_coop_init_calls++; }
 static void spv3_coop_dispose_from_old_map(void) { test_spv3_coop_dispose_calls++; }
 static void spv3_coop_post_hs_tick(void) { test_spv3_coop_tick_calls++; }
+static void spv3_ragdoll_scenery_tick(void) {}
 static void spv3_ragdoll_reset(void) { test_spv3_ragdoll_reset_calls++; }
 static void xgpu_spv3_texture_reset(void) { test_xgpu_spv3_reset_calls++; }
 static void ce_lua_initialize(void) {}

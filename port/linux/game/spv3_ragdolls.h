@@ -103,6 +103,7 @@ struct spv3_loose_prop
 {
 	boolean active;
 	boolean awake;
+	boolean grounded;
 	boolean is_item;
 	long object_index;
 	long definition_index;
@@ -115,6 +116,8 @@ struct spv3_loose_prop
 	real_point3d pos;
 	real_vector3d vel;
 	real_point3d init_pos;
+	real_point3d local_center;
+	real_vector3d half_extents;
 	real_matrix3x3 rot;
 	real_vector3d ang_vel;
 	real_matrix3x3 init_rot;
@@ -213,9 +216,22 @@ void spv3_prop_solve_step(
 	real gravity_wu_per_sec2,
 	spv3_ragdoll_collide_fn collide_fn,
 	void *collide_ctx);
+real spv3_prop_support_distance(
+	struct spv3_loose_prop const *prop,
+	real_vector3d const *normal);
+void spv3_prop_world_aabb(
+	struct spv3_loose_prop const *prop,
+	real_point3d *out_com,
+	real_vector3d *out_extents);
+boolean spv3_prop_is_stacked_above(
+	real_point3d const *cand_com,
+	real_vector3d const *cand_extents,
+	real_point3d const *moved_prev_com,
+	real_vector3d const *moved_prev_extents);
 
 boolean spv3_ragdolls_active(void);
 void spv3_ragdoll_reset(void);
+void spv3_ragdoll_scenery_tick(void);
 void spv3_ragdoll_object_deleted(long object_index);
 void spv3_ragdoll_note_damage(
 	long object_index,

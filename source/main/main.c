@@ -2448,6 +2448,8 @@ static void main_lost_map_private(
 		never end. A missing save falls back to checkpoint positions. */
 		if (game_connection() != _game_connection_network_server)
 			game_state_revert();
+		else if (spv3_coop_handle_lost_map())
+			; /* port: SPV3 Firefight ends at 0 lives or respawns from remaining lives */
 		else if ((players_are_all_dead() && !network_coop_wipe_reverts()) || !main_coop_host_revert())
 		{
 			spv3_coop_on_revert_or_wipe();
