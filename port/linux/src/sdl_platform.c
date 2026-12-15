@@ -2732,6 +2732,7 @@ static void platform_pump_events_headless(void)
 
 void platform_keep_responsive(void)
 {
+#if !defined(HALO_ANDROID) && !defined(HALO_WEB)
 	static Uint64 last_pump_ms;
 	Uint64 now;
 
@@ -2742,6 +2743,7 @@ void platform_keep_responsive(void)
 		return;
 	last_pump_ms = now;
 	SDL_PumpEvents();
+#endif
 }
 
 void platform_pump_events(void)

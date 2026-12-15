@@ -172,7 +172,7 @@ def windows_resources() -> Path:
     if not number.isdigit():
         number = "0"
     version = os.environ.get("HALO_BUILD_VERSION", "")
-    numeric = f"1,0,{number},0"
+    numeric = f"3,4,8,{number}"
     if version:
         major, minor, patch, _ = version_key(version)
         numeric = f"{major},{minor},{patch},{number}"

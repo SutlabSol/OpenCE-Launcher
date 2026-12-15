@@ -7,8 +7,8 @@ build/windows with the release version and build number and compiles that. */
 1 ICON "opence-icon.ico"
 
 1 VERSIONINFO
-FILEVERSION 3,4,7,@BUILD_NUMBER@
-PRODUCTVERSION 3,4,7,@BUILD_NUMBER@
+FILEVERSION @NUMERIC_VERSION@
+PRODUCTVERSION @NUMERIC_VERSION@
 FILEFLAGSMASK 0x3F
 FILEFLAGS 0x0
 FILEOS 0x40004
@@ -20,13 +20,13 @@ BEGIN
 		BLOCK "040904B0"
 		BEGIN
 			VALUE "CompanyName", "OpenCE (Open Community Edition)"
-			VALUE "FileDescription", "OpenCE Launcher (SPV3.4)"
-			VALUE "FileVersion", "3.4.7 (build-@BUILD_NUMBER@)"
+			VALUE "FileDescription", "OpenCE Launcher (SPV3.4 v3.4.8)"
+			VALUE "FileVersion", "@VERSION@"
 			VALUE "InternalName", "halo"
 			VALUE "LegalCopyright", "OpenCE contributors. AGPL-3.0-or-later."
 			VALUE "OriginalFilename", "halo.exe"
 			VALUE "ProductName", "OpenCE Launcher (SPV3.4)"
-			VALUE "ProductVersion", "3.4.7 (build-@BUILD_NUMBER@)"
+			VALUE "ProductVersion", "@VERSION@"
 		END
 	END
 	BLOCK "VarFileInfo"

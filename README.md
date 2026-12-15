@@ -30,11 +30,11 @@ Windows, Android and web browsers.
 
 ## Getting started
 
-## OpenCE Launcher (`spv3.4` branch — `v3.4.7`)
+## OpenCE Launcher (`spv3.4` branch — `v3.4.8`)
 
 ### What OpenCE Launcher adds to OpenCE
 
-**OpenCE Launcher `v3.4.7`** fixes mode-isolation, Lua 5.4.9 sandbox, cache/tag validation, OpenSauce/physics, co-op sync, and Launchpad/menu edge cases on top of upstream **`OpenCE 1.0.9`** (`eb443518`) on the dedicated `spv3.4` branch, with an SPV3.4-focused Launchpad experience, QTypePro vector typography & remastered native SPV3 Co-op/Multiplayer/Lobby/Browser/Quit menus, SHB high-res HUD, full 13-bitmap Visor & post-processing stack, canonical 19-rig Ragdoll Physics + loose props + swaying plants + `[transform_fix]`, online SPV3 Co-op & Firefight, and Phase 1 sub-engine isolation, while keeping Original Xbox and stock OpenCE 1.0.9 modes isolated:
+**OpenCE Launcher `v3.4.8`** adds the Android `SDL_PumpEvents` guard, aligns Windows/CI test harnesses (`test_release.py`, `test_keyboard_glyphs.py`, `test_hud_button_style.py`), and builds on `v3.4.7`'s fixes for mode-isolation, Lua 5.4.9 sandbox, cache/tag validation, OpenSauce/physics, co-op sync, and Launchpad/menu edge cases on top of upstream **`OpenCE 1.0.9`** (`eb443518`) on the dedicated `spv3.4` branch, with an SPV3.4-focused Launchpad experience, QTypePro vector typography & remastered native SPV3 Co-op/Multiplayer/Lobby/Browser/Quit menus, SHB high-res HUD, full 13-bitmap Visor & post-processing stack, canonical 19-rig Ragdoll Physics + loose props + swaying plants + `[transform_fix]`, online SPV3 Co-op & Firefight, and Phase 1 sub-engine isolation, while keeping Original Xbox and stock OpenCE 1.0.9 modes isolated:
 
 - **Unified Launchpad & SPV3.4 Installer:** Choose between **Original Xbox**, **OpenCE**, and **Halo SPV3.4** at startup — even before any `.map` files are installed — with built-in `.iso`/`.xiso` extraction, direct `.zip`/existing-folder SPV3.4 linking into `spv34_maps/`, ZIP64/deflate-bomb hardening, and clean Launchpad source cache resets.
 - **High-Res QType Typography & Remastered SPV3 Menus:** Renders SPV3 typography with runtime `QTypePro-CondBook.ttf` vector fonts, sharp metric-scaled glyph clipping, and SPV3-styled Co-op/Multiplayer hub, Server Browser, Lobby, and Quit modal menus alongside native `ui.yelo` screens (including `<missing string>` boot intro cleanup and native SPV3 hardware cursor support).
