@@ -3,7 +3,6 @@ SPV3_RAGDOLLS.C
 
 Clean-room client-side articulated PBD ragdoll physics solver with per-faction
 body weight scaling for SPV3.4 (strictly isolated to SPV3 mode).
-Strict C89 (gnu89) across Windows, Linux, Android, and Web.
 */
 
 #include "cseries.h"
@@ -123,6 +122,7 @@ static short spv3_ragdoll_evicted_cursor = 0;
 static boolean spv3_ragdoll_rendering = FALSE;
 static real spv3_ragdoll_last_game_time = -1.0f;
 static real spv3_ragdoll_accum_sec = 0.0f;
+static short spv3_ragdoll_last_bsp = NONE;
 static boolean spv3_world_physics_enabled = TRUE;
 static boolean spv3_ragdoll_death_anim_enabled = FALSE;
 
@@ -462,7 +462,7 @@ static boolean spv3_rd_vec_norm(real_vector3d *v)
 {
 	real l = spv3_rd_vec_len(v);
 
-	if (l < 1.0e-5f)
+	if (!(l >= 1.0e-5f) || !spv3_rd_finite_float(l))
 		return FALSE;
 	v->i /= l;
 	v->j /= l;
@@ -704,7 +704,7 @@ static void spv3_rd_solve_distance(
 	real w_sum = inv_ma + inv_mb;
 	real diff;
 
-	if (dist < 1.0e-5f || w_sum < 1.0e-6f)
+	if (!(dist >= 1.0e-5f) || !spv3_rd_finite_float(dist) || !(w_sum >= 1.0e-6f) || !spv3_rd_finite_float(w_sum))
 		return;
 	diff = ((dist - target_dist) / dist) * stiffness / w_sum;
 	a->x += dx * diff * inv_ma;
@@ -745,7 +745,7 @@ static void spv3_rd_enforce_cone(
 	cur_dir.j = body->pos[child_idx].y - body->pos[p].y;
 	cur_dir.k = body->pos[child_idx].z - body->pos[p].z;
 	len = spv3_rd_vec_len(&cur_dir);
-	if (len < 1.0e-4f)
+	if (!(len >= 1.0e-4f) || !spv3_rd_finite_float(len))
 		return;
 	cur_dir.i /= len; cur_dir.j /= len; cur_dir.k /= len;
 
@@ -805,7 +805,7 @@ void spv3_ragdoll_rebuild_matrices(
 	if (!body || !body->active || body->node_count <= 0 || body->node_count > SPV3_RAGDOLL_MAX_NODES)
 		return;
 
-	/* 1. Reconstruct pelvis rotation from torso triad (pelvis->spine_top & hip_l->hip_r). */
+	/* Reconstruct pelvis rotation from torso triad (pelvis->spine_top & hip_l->hip_r). */
 	pelvis_rot = body->init_pelvis_rot;
 	if (body->node_spine_top >= 0 && body->node_spine_top < body->node_count)
 	{
@@ -851,7 +851,7 @@ void spv3_ragdoll_rebuild_matrices(
 	body->out_matrices[0].up = pelvis_rot.up;
 	body->out_matrices[0].position = body->pos[0];
 
-	/* 2. Propagate child matrices in topological order (parents always precede children in mod2). */
+	/* Propagate child matrices in topological order (parents always precede children in mod2). */
 	min_pt = body->pos[0];
 	max_pt = body->pos[0];
 	for (i = 1; i < body->node_count; i++)
@@ -984,7 +984,7 @@ void spv3_ragdoll_solve_body(
 	air_drag = 0.996f - 0.002f * PIN(body->weight_scale, 0.2f, 2.0f);
 	air_drag = PIN(air_drag, 0.992f, 0.996f);
 
-	/* 1. Predict positions using explicit pre-step velocities (prev_pos untouched during constraints). */
+	/* Predict positions using explicit pre-step velocities (prev_pos untouched during constraints). */
 	for (i = 0; i < body->node_count; i++)
 	{
 		real vx, vy, vz, vlen;
@@ -1030,7 +1030,7 @@ void spv3_ragdoll_solve_body(
 		body->pos[i].z = old_pos[i].z + vz * dt;
 	}
 
-	/* 2. Apply anatomical joint cone limits once before PBD projection (knees/elbows stay strict). */
+	/* Apply anatomical joint cone limits once before PBD projection (knees/elbows stay strict). */
 	for (i = 1; i < body->node_count; i++)
 	{
 		if (!body->is_sim[i])
@@ -1041,7 +1041,7 @@ void spv3_ragdoll_solve_body(
 			spv3_rd_enforce_cone(body, i, torso_cone_cos);
 	}
 
-	/* 3. Position-only PBD distance & collision iterations (never mutate prev_pos inside loop). */
+	/* Position-only PBD distance & collision iterations (never mutate prev_pos inside loop). */
 	for (iter = 0; iter < SPV3_RAGDOLL_SOLVER_ITERS; iter++)
 	{
 		for (i = 1; i < body->node_count; i++)
@@ -1085,7 +1085,10 @@ void spv3_ragdoll_solve_body(
 					if (dlen > 1.0e-5f)
 					{
 						real extend = (dlen + r) / dlen;
-						void *knock_ctx = (iter == 0 && (dlen / dt) >= 0.35f) ? collide_ctx : NULL;
+						real true_spd = dlen / dt;
+						void *knock_ctx = (iter == 0 && true_spd >= 0.35f) ? collide_ctx : NULL;
+						if (knock_ctx)
+							*(real *)knock_ctx = true_spd;
 						swept.i *= extend; swept.j *= extend; swept.k *= extend;
 						if (collide_fn(knock_ctx, body->object_index, &old_pos[i], &swept, &hit_pt, &hit_n))
 						{
@@ -1130,9 +1133,9 @@ void spv3_ragdoll_solve_body(
 						real min_z = hit_pt.z + r;
 						if (body->pos[i].z <= min_z + 0.015f)
 						{
-							hit_flags[i] |= 3;
 							if (!(hit_flags[i] & 1) || hit_n.k >= hit_normal[i].k)
 								hit_normal[i] = hit_n;
+							hit_flags[i] |= 3;
 						}
 						if (body->pos[i].z < min_z)
 							body->pos[i].z = min_z;
@@ -1142,7 +1145,7 @@ void spv3_ragdoll_solve_body(
 		}
 	}
 
-	/* 4. Derive post-constraint velocities safely (no depenetration sky-launch, no floor worming). */
+	/* Derive post-constraint velocities safely (no depenetration sky-launch, no floor worming). */
 	max_allowed_spd = body_max_pre_spd + gravity_wu_per_sec2 * dt * 2.5f;
 	max_allowed_spd = PIN(max_allowed_spd, 0.40f, 18.0f);
 
@@ -1303,7 +1306,8 @@ static real spv3_explosion_falloff(
 
 	if (out_dist)
 		*out_dist = dist;
-	if (dist > reach || cutoff_radius <= 0.01f)
+	if (!spv3_rd_finite_float(dist) || !spv3_rd_finite_float(cutoff_radius) ||
+		!spv3_rd_finite_float(falloff_radius) || !(cutoff_radius > 0.01f) || !(dist <= reach))
 		return 0.0f;
 	if (dist <= falloff_radius)
 	{
@@ -1344,14 +1348,16 @@ void spv3_plant_apply_blast(
 {
 	real dx, dy, dz, dist, hdist, reach, falloff, push;
 
-	if (!plant || !plant->active || !origin || cutoff_radius <= 0.01f)
+	if (!plant || !plant->active || !origin || !spv3_rd_finite_float(cutoff_radius) ||
+		!spv3_rd_finite_float(strength) || !(cutoff_radius > 0.01f) ||
+		!spv3_rd_finite_float(origin->x) || !spv3_rd_finite_float(origin->y) || !spv3_rd_finite_float(origin->z))
 		return;
 	dx = plant->bounds_center.x - origin->x;
 	dy = plant->bounds_center.y - origin->y;
 	dz = plant->bounds_center.z - origin->z;
 	dist = (real)sqrt((double)(dx * dx + dy * dy + dz * dz));
 	reach = cutoff_radius + plant->height * 0.5f;
-	if (dist > reach)
+	if (!spv3_rd_finite_float(dist) || !(dist <= reach))
 		return;
 	if (dist <= falloff_radius)
 	{
@@ -1362,10 +1368,10 @@ void spv3_plant_apply_blast(
 		real span = MAX(reach - falloff_radius, 0.01f);
 		falloff = PIN(1.0f - (dist - falloff_radius) / span, 0.0f, 1.0f);
 	}
-	if (falloff <= 0.0f)
+	if (!(falloff > 0.0f))
 		return;
 	hdist = (real)sqrt((double)(dx * dx + dy * dy));
-	if (hdist < 0.0001f)
+	if (!(hdist >= 0.0001f) || !spv3_rd_finite_float(hdist))
 		return;
 	{
 		real h_eff = MAX(plant->height, 0.5f);
@@ -1399,8 +1405,21 @@ void spv3_plant_step_spring(
 
 	if (!plant || !plant->active || !plant->awake)
 		return;
-	if (!(dt > 0.0001f))
+	if (!spv3_rd_finite_float(dt) || !(dt > 0.0001f))
 		return;
+	if (!spv3_rd_finite_float(plant->tilt_x) || !spv3_rd_finite_float(plant->tilt_y) ||
+		!spv3_rd_finite_float(plant->vel_x) || !spv3_rd_finite_float(plant->vel_y) ||
+		!spv3_rd_finite_float(plant->max_tilt_rad) || !(plant->max_tilt_rad > 0.0f))
+	{
+		plant->tilt_x = 0.0f;
+		plant->tilt_y = 0.0f;
+		plant->vel_x = 0.0f;
+		plant->vel_y = 0.0f;
+		for (i = 0; i < plant->node_count && i < SPV3_PROP_MAX_NODES; i++)
+			plant->out_matrices[i] = plant->init_mats[i];
+		plant->awake = FALSE;
+		return;
+	}
 	if (dt > 0.05f)
 		dt = 0.05f;
 
@@ -1624,7 +1643,8 @@ void spv3_prop_solve_step(
 	/* Out-of-level safety guard: restore to initial placement if prop falls below map bounds or becomes NaN. */
 	if (prop->pos.z < prop->init_pos.z - 25.0f ||
 		!spv3_rd_finite_float(prop->pos.x) || !spv3_rd_finite_float(prop->pos.y) || !spv3_rd_finite_float(prop->pos.z) ||
-		!spv3_rd_finite_float(prop->vel.i) || !spv3_rd_finite_float(prop->vel.j) || !spv3_rd_finite_float(prop->vel.k))
+		!spv3_rd_finite_float(prop->vel.i) || !spv3_rd_finite_float(prop->vel.j) || !spv3_rd_finite_float(prop->vel.k) ||
+		!spv3_rd_finite_float(prop->ang_vel.i) || !spv3_rd_finite_float(prop->ang_vel.j) || !spv3_rd_finite_float(prop->ang_vel.k))
 	{
 		prop->pos = prop->init_pos;
 		prop->rot = prop->init_rot;
@@ -1633,6 +1653,8 @@ void spv3_prop_solve_step(
 		prop->moving_sec = 0.0f;
 		prop->sleep_timer = 0.0f;
 		prop->awake = FALSE;
+		spv3_prop_rebuild_matrices(prop);
+		return;
 	}
 
 	ang_spd = spv3_rd_vec_len(&prop->ang_vel);
@@ -1741,6 +1763,7 @@ void spv3_ragdoll_reset(void)
 	spv3_ragdoll_rendering = FALSE;
 	spv3_ragdoll_last_game_time = -1.0f;
 	spv3_ragdoll_accum_sec = 0.0f;
+	spv3_ragdoll_last_bsp = NONE;
 }
 
 static boolean spv3_ragdoll_was_evicted(long object_index)
@@ -1912,7 +1935,9 @@ void spv3_ragdoll_note_damage(
 	struct spv3_ragdoll_body *active_body;
 	struct spv3_ragdoll_impulse_entry *slot;
 
-	if (!spv3_ragdolls_active() || object_index == NONE || !direction)
+	if (!spv3_ragdolls_active() || object_index == NONE || !direction ||
+		!spv3_rd_finite_float(acceleration_scale) ||
+		!spv3_rd_finite_float(direction->i) || !spv3_rd_finite_float(direction->j) || !spv3_rd_finite_float(direction->k))
 		return;
 
 	mag = acceleration_scale * 14.0f;
@@ -2082,8 +2107,10 @@ static void spv3_ragdoll_spawn_from_unit(long unit_index)
 		struct model_node const *mn = &nodes[i];
 		short p = mn->parent_node_index;
 
-		if (i == 0 || p < 0 || p >= body->node_count)
+		if (i == 0)
 			p = -1;
+		else if (p < 0 || p >= i)
+			p = 0;
 		body->parent[i] = p;
 		body->primary_child[i] = -1;
 		body->is_sim[i] = spv3_ragdoll_node_is_simulated(i, mn->name) ? 1 : 0;
@@ -2557,21 +2584,20 @@ static struct spv3_swaying_plant *spv3_plant_acquire(
 
 static void spv3_prop_knock_on_hit(
 	long object_index,
-	real_vector3d const *step_delta)
+	real_vector3d const *step_delta,
+	real spd)
 {
 	struct object_datum const *obj;
 	struct spv3_loose_prop *prop;
-	real_vector3d dir = *step_delta;
-	real spd;
+	real_vector3d dir;
 
-	if (!spv3_world_physics_enabled || object_index == NONE || !step_delta)
+	if (!spv3_world_physics_enabled || object_index == NONE || !step_delta ||
+		!spv3_rd_finite_float(spd) || !(spd >= 0.35f))
 		return;
 	obj = object_try_and_get_and_verify_type(object_index, _object_mask_scenery);
 	if (!obj)
 		return;
-	spd = spv3_rd_vec_len(&dir) / SPV3_RAGDOLL_FIXED_DT;
-	if (spd < 0.35f)
-		return;
+	dir = *step_delta;
 	prop = spv3_loose_prop_acquire(object_index, obj, FALSE);
 	if (!prop)
 		return;
@@ -2616,7 +2642,10 @@ static boolean spv3_ragdoll_engine_collide(
 		return FALSE;
 
 	if (allow_prop_knock && hit.type == _collision_result_object && hit.object_index != NONE)
-		spv3_prop_knock_on_hit(hit.object_index, delta);
+	{
+		real true_spd = *(real const *)ctx;
+		spv3_prop_knock_on_hit(hit.object_index, delta, true_spd);
+	}
 
 	*hit_point = hit.point;
 	*hit_normal = hit.plane.n;
@@ -2640,7 +2669,10 @@ void spv3_ragdoll_note_explosion(
 	boolean rag_enabled = FALSE;
 	struct object_iterator iter;
 
-	if (!spv3_physics_mode_active() || !origin || cutoff_radius <= 0.05f)
+	if (!spv3_physics_mode_active() || !origin ||
+		!spv3_rd_finite_float(origin->x) || !spv3_rd_finite_float(origin->y) || !spv3_rd_finite_float(origin->z) ||
+		!spv3_rd_finite_float(falloff_radius) || !spv3_rd_finite_float(cutoff_radius) ||
+		!spv3_rd_finite_float(force_scale) || !(cutoff_radius > 0.05f))
 		return;
 	spv3_ragdoll_sync_config(&rag_enabled);
 	if (!rag_enabled && !spv3_world_physics_enabled)
@@ -2674,7 +2706,7 @@ void spv3_ragdoll_note_explosion(
 	if (!spv3_world_physics_enabled)
 		return;
 
-	/* First blast already-active loose props at their live displaced positions. */
+	/* Blast already-active loose props at their live displaced positions. */
 	for (i = 0; i < SPV3_LOOSE_PROP_MAX; i++)
 	{
 		struct spv3_loose_prop *prop = &spv3_loose_prop_pool[i];
@@ -2741,20 +2773,26 @@ void spv3_ragdoll_note_explosion(
 void spv3_ragdoll_step(real game_time_sec)
 {
 	short i;
+	short cur_bsp;
 	struct object_iterator iter;
 	long cur_tick;
 	real frame_dt = 0.0f;
 	real grav_wu;
-	int knock_tag = 1;
+	real knock_speed = 0.0f;
 	boolean rag_enabled = FALSE;
 
-	if (!spv3_physics_mode_active() || !game_in_progress() || !global_structure_bsp_get())
+	if (!spv3_physics_mode_active() || !game_in_progress() || !global_structure_bsp_get() ||
+		!spv3_rd_finite_float(game_time_sec))
 	{
 		spv3_ragdoll_rendering = FALSE;
 		spv3_ragdoll_last_game_time = -1.0f;
 		spv3_ragdoll_accum_sec = 0.0f;
 		return;
 	}
+	cur_bsp = global_structure_bsp_index_get();
+	if (spv3_ragdoll_last_bsp != NONE && cur_bsp != spv3_ragdoll_last_bsp)
+		spv3_ragdoll_reset();
+	spv3_ragdoll_last_bsp = cur_bsp;
 	spv3_ragdoll_sync_config(&rag_enabled);
 	if (!rag_enabled && !spv3_world_physics_enabled)
 	{
@@ -2764,7 +2802,7 @@ void spv3_ragdoll_step(real game_time_sec)
 		return;
 	}
 
-	grav_wu = (global_gravity > 0.0001f && global_gravity < 0.1f) ?
+	grav_wu = (global_gravity >= 0.0f && global_gravity < 0.1f) ?
 		(global_gravity * 900.0f) : SPV3_RAGDOLL_GRAVITY_WU;
 
 	if (spv3_ragdoll_last_game_time < 0.0f || game_time_sec < spv3_ragdoll_last_game_time)
@@ -2796,6 +2834,7 @@ void spv3_ragdoll_step(real game_time_sec)
 			obj = object_try_and_get_and_verify_type(b->object_index, _object_mask_biped);
 			if (!obj || obj->definition_index != b->definition_index ||
 				!TEST_FLAG(obj->object.damage_flags, _object_dead_bit) ||
+				TEST_FLAG(obj->object.flags, _object_outside_of_map_bit) ||
 				obj->object.parent_object_index != NONE)
 			{
 				b->active = FALSE;
@@ -2829,6 +2868,7 @@ void spv3_ragdoll_step(real game_time_sec)
 				continue;
 			obj = object_try_and_get(prop->object_index);
 			if (!obj || obj->definition_index != prop->definition_index ||
+				TEST_FLAG(obj->object.flags, _object_outside_of_map_bit) ||
 				obj->object.parent_object_index != NONE)
 			{
 				prop->active = FALSE;
@@ -2842,7 +2882,8 @@ void spv3_ragdoll_step(real game_time_sec)
 			if (!plant->active)
 				continue;
 			obj = object_try_and_get_and_verify_type(plant->object_index, _object_mask_scenery);
-			if (!obj || obj->definition_index != plant->definition_index)
+			if (!obj || obj->definition_index != plant->definition_index ||
+				TEST_FLAG(obj->object.flags, _object_outside_of_map_bit))
 				plant->active = FALSE;
 		}
 	}
@@ -2858,7 +2899,7 @@ void spv3_ragdoll_step(real game_time_sec)
 				if (b->active)
 				{
 					spv3_ragdoll_solve_body(b, SPV3_RAGDOLL_FIXED_DT, grav_wu,
-						spv3_ragdoll_engine_collide, &knock_tag);
+						spv3_ragdoll_engine_collide, &knock_speed);
 				}
 			}
 		}

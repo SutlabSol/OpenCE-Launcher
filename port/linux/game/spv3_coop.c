@@ -166,9 +166,14 @@ static char const *spv3_bare_level_name(char const *map_name)
 
 static char const *spv3_effective_map_name(char const *map_name)
 {
+	struct scenario const *scenario;
+
 	if (map_name != NULL)
 		return map_name[0] ? map_name : NULL;
 	if (main_menu_is_active())
+		return NULL;
+	scenario = global_scenario_try_and_get();
+	if (scenario && scenario->type == _scenario_type_main_menu)
 		return NULL;
 	if (game_connection() != _game_connection_local)
 	{
@@ -239,6 +244,8 @@ struct spv3_scen_device_group
 	long unused[3];
 };
 
+#define SPV3_RESET_CONTROL_SLOTS 8
+
 static struct
 {
 	boolean active;
@@ -284,8 +291,12 @@ static struct
 	byte last_local_ability_mask;
 	byte last_sent_armor_perm;
 	long last_sent_armor_unit;
-	long reset_control_index;
-	long reset_control_tick;
+	long slot_player_index[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	struct
+	{
+		long index;
+		long tick;
+	} reset_controls[SPV3_RESET_CONTROL_SLOTS];
 	real local_pp_visr;
 	real local_pp_flare;
 	real local_pp_thermal;
@@ -670,13 +681,15 @@ void spv3_coop_initialize_for_new_map(void)
 	spv3_coop.last_sent_lives = NONE;
 	spv3_coop.last_sent_armor_perm = 0xFF;
 	spv3_coop.last_sent_armor_unit = NONE;
-	spv3_coop.reset_control_index = NONE;
+	for (i = 0; i < SPV3_RESET_CONTROL_SLOTS; i++)
+		spv3_coop.reset_controls[i].index = NONE;
 	spv3_coop.last_firefight_player_unit = NONE;
 	spv3_coop.flood_device_group = NONE;
 	spv3_coop.flood_checked = FALSE;
 	spv3_coop.flood_auto_light = FALSE;
 	for (i = 0; i < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; i++)
 	{
+		spv3_coop.slot_player_index[i] = NONE;
 		spv3_coop.sprint_stamina[i] = SPV3_MAX_SPRINT_STAMINA_TICKS;
 		spv3_coop.player_equipped_unit[i] = NONE;
 		spv3_coop.armor_perm[i] = spv3_armor_perm_from_rate(opensauce_projectile_incremental_rate);
@@ -699,7 +712,32 @@ void spv3_coop_on_revert_or_wipe(void)
 	spv3_coop.firefight_lives = spv3_coop.firefight_max_lives;
 	spv3_coop.wipe_triggered = FALSE;
 	spv3_coop.wipe_grace_ticks = SPV3_WIPE_GRACE_TICKS;
-	spv3_coop.reset_control_index = NONE;
+	spv3_coop.respawn_script_slept = FALSE;
+	spv3_coop.last_firefight_player_unit = NONE;
+	spv3_coop.last_sent_armor_unit = NONE;
+	spv3_coop.last_local_ability_mask = 0;
+	spv3_coop.prev_pp_visr_on = FALSE;
+	spv3_coop.local_pp_visr = 0.0f;
+	spv3_coop.local_pp_flare = 0.0f;
+	spv3_coop.local_pp_thermal = 0.0f;
+	spv3_coop.local_pp_reflex = 0.0f;
+	spv3_coop.local_pp_sprint = 0.0f;
+	for (i = 0; i < SPV3_RESET_CONTROL_SLOTS; i++)
+	{
+		spv3_coop.reset_controls[i].index = NONE;
+		spv3_coop.reset_controls[i].tick = 0;
+	}
+	for (i = 0; i < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; i++)
+	{
+		spv3_coop.player_was_alive[i] = FALSE;
+		spv3_coop.player_died_once[i] = FALSE;
+		spv3_coop.player_equipped_unit[i] = NONE;
+		spv3_coop.picked_ability[i] = 0;
+		spv3_coop.ability_mask[i] = 0;
+		spv3_coop.ability_active[i] = 0;
+		spv3_coop.flashlight_on[i] = 0;
+		spv3_coop.sprint_stamina[i] = SPV3_MAX_SPRINT_STAMINA_TICKS;
+	}
 	spv3_coop.last_sync_tick = NONE;
 	spv3_coop.scores_dirty = TRUE;
 	for (i = 0; i < SPV3_DAMAGE_TRACKER_SLOTS; i++)
@@ -931,8 +969,25 @@ void spv3_coop_note_control_touched(long control_index, long unit_index)
 
 	if (player->local_player_index == NONE)
 	{
-		spv3_coop.reset_control_index = control_index;
-		spv3_coop.reset_control_tick = game_time_get() + 2;
+		short i;
+		long empty = NONE;
+		long reset_tick = game_time_get() + 2;
+
+		for (i = 0; i < SPV3_RESET_CONTROL_SLOTS; i++)
+		{
+			if (spv3_coop.reset_controls[i].index == control_index)
+			{
+				spv3_coop.reset_controls[i].tick = reset_tick;
+				return;
+			}
+			if (spv3_coop.reset_controls[i].index == NONE && empty == NONE)
+				empty = i;
+		}
+		if (empty != NONE)
+		{
+			spv3_coop.reset_controls[empty].index = control_index;
+			spv3_coop.reset_controls[empty].tick = reset_tick;
+		}
 	}
 }
 
@@ -947,13 +1002,19 @@ boolean spv3_coop_note_host_weapon_trigger(
 	long lp;
 	long host_slot = 0;
 	boolean is_socom;
+	byte old_mode;
 
 	(void)weapon_def_index;
 	(void)subkey;
 	if (!spv3_coop.active || !network_coop_active() || !weapon_name || !spv3_stristr(weapon_name, "battle_rifle"))
 		return FALSE;
 
-	if (trigger_index == 0 && key && _stricmp(key, "spew_time") == 0)
+	if (trigger_index != 0 || !key)
+		return FALSE;
+	if (_stricmp(key, "spew_time") != 0 && _stricmp(key, "rounds_per_second") != 0)
+		return FALSE;
+
+	if (_stricmp(key, "spew_time") == 0)
 	{
 		lp = local_player_get_player_index(0);
 		if (lp != NONE)
@@ -962,6 +1023,7 @@ boolean spv3_coop_note_host_weapon_trigger(
 			if (VALID_INDEX(slot, HALO_PORT_MAXIMUM_NETWORK_PLAYERS))
 				host_slot = slot;
 		}
+		old_mode = spv3_coop.br_mode[host_slot];
 		is_socom = spv3_stristr(weapon_name, "socom") != 0;
 		if (is_socom)
 		{
@@ -981,6 +1043,8 @@ boolean spv3_coop_note_host_weapon_trigger(
 			byte br = (val < 0.15f) ? 1 : 0;
 			spv3_coop.br_mode[host_slot] = (byte)((spv3_coop.br_mode[host_slot] & 0x0Cu) | br);
 		}
+		if (spv3_coop.br_mode[host_slot] != old_mode)
+			spv3_coop.last_sync_tick = NONE;
 	}
 	return TRUE;
 }
@@ -1202,17 +1266,45 @@ static void spv3_coop_client_tick(void)
 	}
 }
 
+static void spv3_coop_clear_player_slot(long slot)
+{
+	spv3_coop.slot_player_index[slot] = NONE;
+	spv3_coop.player_was_alive[slot] = FALSE;
+	spv3_coop.player_died_once[slot] = FALSE;
+	spv3_coop.sprint_stamina[slot] = SPV3_MAX_SPRINT_STAMINA_TICKS;
+	spv3_coop.ability_mask[slot] = 0;
+	spv3_coop.ability_active[slot] = 0;
+	spv3_coop.picked_ability[slot] = 0;
+	spv3_coop.br_mode[slot] = 0;
+	spv3_coop.armor_perm[slot] = spv3_armor_perm_from_rate(opensauce_projectile_incremental_rate);
+	spv3_coop.flashlight_on[slot] = 0;
+	spv3_coop.last_sent_flashlight_on[slot] = 0;
+	spv3_coop.last_sent_ability_active[slot] = 0;
+	spv3_coop.player_loadout[slot] = 0;
+	spv3_coop.player_loadout_seq[slot] = 0;
+	spv3_coop.player_equipped_unit[slot] = NONE;
+	spv3_coop.score_kills[slot] = 0;
+	spv3_coop.score_assists[slot] = 0;
+	spv3_coop.score_deaths[slot] = 0;
+	spv3_coop.scores_dirty = TRUE;
+	spv3_coop.last_sync_tick = NONE;
+}
+
 void spv3_coop_post_hs_tick(void)
 {
 	struct data_iterator iterator;
 	struct player_datum *player;
 	boolean host_coop;
+	boolean seen[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	long s;
 	long living = 0;
 	long total = 0;
 	long first_living_unit = NONE;
 	long player0_unit = NONE;
 
-	if (!spv3_coop.active)
+	if (!spv3_coop.active || main_menu_is_active())
+		return;
+	if (!player_data || !player_data->valid)
 		return;
 
 	host_coop = (game_connection() == _game_connection_network_server && network_coop_active());
@@ -1263,27 +1355,31 @@ void spv3_coop_post_hs_tick(void)
 			spv3_coop.host_loadout = (byte)hl;
 	}
 
-	if (!player_data)
-		return;
-
 	if (host_coop)
 	{
+		short ci;
+
 		spv3_sync_unit_colors();
 		spv3_unlock_fr_power_groups();
-		if (spv3_coop.reset_control_index != NONE && game_time_get() >= spv3_coop.reset_control_tick)
+		for (ci = 0; ci < SPV3_RESET_CONTROL_SLOTS; ci++)
 		{
-			if (object_try_and_get(spv3_coop.reset_control_index))
+			long ctrl_idx = spv3_coop.reset_controls[ci].index;
+			if (ctrl_idx != NONE && game_time_get() >= spv3_coop.reset_controls[ci].tick)
 			{
-				device_set_actual_position(spv3_coop.reset_control_index, 0.0f);
-				device_set_desired_position(spv3_coop.reset_control_index, 0.0f);
+				if (object_try_and_get_and_verify_type(ctrl_idx, _object_mask_device))
+				{
+					device_set_actual_position(ctrl_idx, 0.0f);
+					device_set_desired_position(ctrl_idx, 0.0f);
+				}
+				spv3_coop.reset_controls[ci].index = NONE;
 			}
-			spv3_coop.reset_control_index = NONE;
 		}
 	}
 
 	if (spv3_coop.wipe_grace_ticks > 0)
 		spv3_coop.wipe_grace_ticks--;
 
+	memset(seen, 0, sizeof(seen));
 	data_iterator_new(&iterator, player_data);
 	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
 	{
@@ -1293,8 +1389,21 @@ void spv3_coop_post_hs_tick(void)
 		boolean was_alive;
 		byte abilities = 0;
 
-		if (player->quit_out_of_game || !VALID_INDEX(slot, HALO_PORT_MAXIMUM_NETWORK_PLAYERS))
+		if (!VALID_INDEX(slot, HALO_PORT_MAXIMUM_NETWORK_PLAYERS))
 			continue;
+		if (player->quit_out_of_game)
+		{
+			if (spv3_coop.slot_player_index[slot] != NONE)
+				spv3_coop_clear_player_slot(slot);
+			continue;
+		}
+		seen[slot] = TRUE;
+		if (spv3_coop.slot_player_index[slot] != iterator.datum_index)
+		{
+			if (spv3_coop.slot_player_index[slot] != NONE)
+				spv3_coop_clear_player_slot(slot);
+			spv3_coop.slot_player_index[slot] = iterator.datum_index;
+		}
 
 		total++;
 		unit = player->unit_index != NONE ? unit_try_and_get(player->unit_index) : NULL;
@@ -1452,6 +1561,12 @@ void spv3_coop_post_hs_tick(void)
 			unit->unit.integrated_light_power = spv3_coop.flashlight_on[slot] ? 1.0f : 0.0f;
 			SET_FLAG(unit->unit.flags, _unit_integrated_light_on_bit, spv3_coop.flashlight_on[slot] != 0);
 		}
+	}
+
+	for (s = 0; s < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; s++)
+	{
+		if (!seen[s] && spv3_coop.slot_player_index[s] != NONE)
+			spv3_coop_clear_player_slot(s);
 	}
 
 	if (host_coop && !spv3_coop.is_firefight && !cinematic_in_progress() &&

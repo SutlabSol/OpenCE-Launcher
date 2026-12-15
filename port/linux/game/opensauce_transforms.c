@@ -263,7 +263,7 @@ static void os_tr_execute_swap(
 		OS_TAG_GROUP_ACTV, slot->target_actv_index);
 	if (!target_actv ||
 		target_actv->unit_reference.index == NONE ||
-		!tag_index_is_group(target_actv->unit_reference.index, 'unit') ||
+		!tag_index_is_group(target_actv->unit_reference.index, 'bipd') ||
 		target_actv->actor_reference.index == NONE ||
 		!tag_index_is_group(target_actv->actor_reference.index, ACTOR_DEFINITION_TAG))
 	{

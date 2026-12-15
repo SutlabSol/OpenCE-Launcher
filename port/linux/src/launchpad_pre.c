@@ -404,7 +404,7 @@ int launchpad_pre_run(const char *destination, int *chosen_title_out)
 							status_banner[0] = '\0';
 						}
 					}
-					else /* LP_PRE_XBOX or LP_PRE_OPENCE */
+					else
 					{
 						pending_title = (focus == LP_PRE_XBOX) ?
 							_launchpad_title_xbox : _launchpad_title_opence;
@@ -676,7 +676,6 @@ int launchpad_pre_run(const char *destination, int *chosen_title_out)
 		if (done)
 			break;
 
-		/* Background job completion checks */
 		if (screen == LP_SCREEN_XISO_PROGRESS)
 		{
 			struct platform_xiso_progress xp;
@@ -728,7 +727,6 @@ int launchpad_pre_run(const char *destination, int *chosen_title_out)
 			last_spv3_state = sp.state;
 		}
 
-		/* Render current frame */
 		lp_draw_background(renderer);
 
 		if (screen == LP_SCREEN_MAIN)

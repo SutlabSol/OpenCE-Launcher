@@ -165,6 +165,22 @@ int main(int argc, char **argv)
 		CHECK(custom_edition_resource_map_file_path(_resource_map_bitmaps, path),
 			"global resource lookup resolves custom_maps/bitmaps.map");
 		CHECK(!_stricmp(path, "d:\\custom_maps\\bitmaps.map"), "global lookup chose custom_maps");
+
+		/* Reject bitmaps.yelo as a resource map and prefer .yelo in SPV3/yelo lookups where supported. */
+		test_existing_count = 3;
+		test_existing_files[0] = "d:\\yelo_maps\\bitmaps.yelo";
+		test_existing_files[1] = "d:\\spv34_maps\\spv3a10.map";
+		test_existing_files[2] = "d:\\spv34_maps\\spv3a10.yelo";
+
+		memset(path, 0, sizeof(path));
+		CHECK(!custom_edition_resource_map_path_for_map_mod(
+			"d:\\yelo_maps\\old_lords.yelo", NULL, _resource_map_bitmaps, path),
+			"bitmaps.yelo must never satisfy bitmaps.map resource lookup");
+
+		memset(path, 0, sizeof(path));
+		CHECK(maps_folder_has_exact(SPV3_MAP_DIRECTORY, "spv3a10", ".yelo", path) &&
+			!_stricmp(path, "d:\\spv34_maps\\spv3a10.yelo"),
+			"spv34_maps exact lookup resolves .yelo");
 	}
 
 	return 0;

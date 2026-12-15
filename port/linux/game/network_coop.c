@@ -1187,7 +1187,8 @@ static void host_send_object_looks(
 			continue;
 		if (host_sent_looks[absolute_index].object_index != iterator.index)
 		{
-			boolean initial_perm = (TEST_FLAG(_object_mask_biped, object->object.type) &&
+			boolean initial_perm = (spv3_coop_is_spv3_map(NULL) &&
+				TEST_FLAG(_object_mask_biped, object->object.type) &&
 				object->object.region_permutations[0] != 0 &&
 				object->object.region_permutations[0] != (byte)NONE);
 
@@ -1202,7 +1203,8 @@ static void host_send_object_looks(
 			if (!initial_perm)
 				continue;
 		}
-		changing = host_sent_looks[absolute_index].scale != object->object.scale ||
+		changing = host_sent_looks[absolute_index].changed ||
+			host_sent_looks[absolute_index].scale != object->object.scale ||
 			csmemcmp(host_sent_looks[absolute_index].region_permutations, object->object.region_permutations,
 				sizeof(object->object.region_permutations));
 		if (!changing && !(host_resend.refresh && host_sent_looks[absolute_index].changed))
@@ -2094,6 +2096,7 @@ static void client_apply_event(
 		break;
 	case _coop_event_reverted:
 		client_stop_script_sounds();
+		spv3_coop_on_revert_or_wipe();
 		break;
 	case _coop_event_surface_broken:
 		if (event->frame == global_structure_bsp_index)

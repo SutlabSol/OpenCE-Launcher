@@ -238,6 +238,60 @@ short opensauce_rasterizer_effects_level = 4;
 boolean opensauce_hud_filter = FALSE;
 
 static boolean opensauce_map_is_active = FALSE;
+static boolean opensauce_map_is_main_menu = FALSE;
+static real opensauce_map_gravity_scale = 1.0f;
+
+enum
+{
+	OPENSAUCE_MAX_WEAPON_TRIGGER_BACKUPS = 32
+};
+
+struct opensauce_weapon_trigger_backup
+{
+	boolean used;
+	long tag_index;
+	long trigger_index;
+	real initial_rof;
+	real final_rof;
+	real spew_time;
+};
+
+static struct opensauce_weapon_trigger_backup opensauce_weapon_trigger_backups[OPENSAUCE_MAX_WEAPON_TRIGGER_BACKUPS];
+
+static boolean opensauce_finite_real(
+	real v)
+{
+	return (v == v) && v > -1.0e30f && v < 1.0e30f;
+}
+
+static void opensauce_restore_weapon_triggers(
+	void)
+{
+	int i;
+
+	for (i = 0; i < OPENSAUCE_MAX_WEAPON_TRIGGER_BACKUPS; i++)
+	{
+		struct opensauce_weapon_trigger_backup *bk = &opensauce_weapon_trigger_backups[i];
+		struct weapon_definition *def;
+		struct weapon_trigger_definition *trigger;
+
+		if (!bk->used)
+			continue;
+		if (tag_index_is_group(bk->tag_index, WEAPON_DEFINITION_TAG))
+		{
+			def = (struct weapon_definition *)tag_get(WEAPON_DEFINITION_TAG, bk->tag_index);
+			if (def && bk->trigger_index >= 0 && bk->trigger_index < def->weapon.triggers.count)
+			{
+				trigger = TAG_BLOCK_GET_ELEMENT(&def->weapon.triggers,
+					bk->trigger_index, struct weapon_trigger_definition);
+				trigger->initial_rate_of_fire = bk->initial_rof;
+				trigger->final_rate_of_fire = bk->final_rof;
+				trigger->spew_time = bk->spew_time;
+			}
+		}
+		bk->used = FALSE;
+	}
+}
 static long opensauce_grenade_count = 2;
 static real opensauce_pp_bloom_exposure = 1.0f;
 static boolean opensauce_sound_gain_dirty = FALSE;
@@ -445,7 +499,7 @@ static struct player_datum *opensauce_player_get(
 {
 	long player_index = NONE;
 
-	if (!players_globals || !player_data)
+	if (!players_globals || !player_data || !player_data->valid)
 		return NULL;
 	if (player_slot >= 0 && player_slot < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS)
 		player_index = local_player_get_player_index(player_slot);
@@ -577,7 +631,7 @@ static void opensauce_sync_initc_globals(
 {
 	boolean spv3_active = cache_subengine_is_spv3();
 
-	if (!opensauce_map_is_active || !spv3_active || main_menu_is_active())
+	if (!opensauce_map_is_active || !spv3_active || main_menu_is_active() || opensauce_map_is_main_menu)
 		return;
 	if (!opensauce_initc_saved)
 	{
@@ -619,6 +673,9 @@ void opensauce_hs_sync_spv3_config(
 	char text[64];
 	real gamma_val;
 	unsigned long f1_bits = 0UL;
+
+	if (!cache_subengine_is_spv3())
+		return;
 
 	opensauce_spv3_post_enabled = config_boolean("spv3.post_processing") != 0;
 	opensauce_pp_internal_enabled = opensauce_spv3_post_enabled;
@@ -697,7 +754,8 @@ void opensauce_hs_sync_spv3_config(
 	opensauce_sync_initc_globals();
 	if (opensauce_map_is_active &&
 		cache_subengine_is_spv3() &&
-		!main_menu_is_active())
+		!main_menu_is_active() &&
+		!opensauce_map_is_main_menu)
 	{
 		rasterizer_debug_options.f[1] = (real)f1_bits;
 	}
@@ -716,6 +774,9 @@ static void opensauce_reset_runtime_state(
 	opensauce_pp_bloom_exposure = 1.0f;
 
 	opensauce_map_is_active = FALSE;
+	opensauce_map_is_main_menu = FALSE;
+	opensauce_map_gravity_scale = 1.0f;
+	memset(opensauce_weapon_trigger_backups, 0, sizeof(opensauce_weapon_trigger_backups));
 	opensauce_persistence_ready = FALSE;
 	opensauce_grenade_count = 2;
 	opensauce_sound_gain_dirty = FALSE;
@@ -774,6 +835,10 @@ void opensauce_map_reset_for_restart(
 {
 	long i;
 
+	if (!opensauce_map_is_active)
+		return;
+	opensauce_restore_weapon_triggers();
+	opensauce_reset_sound_gains();
 	opensauce_transforms_reset_runtime();
 	opensauce_bsp_sets_reset_runtime();
 	for (i = 0; i < OPENSAUCE_MAX_PP_EFFECTS; i++)
@@ -790,10 +855,16 @@ void opensauce_map_reset_for_restart(
 	opensauce_aa_icon_index = 0L;
 	opensauce_hud_walk = 0.0f;
 	opensauce_ctn_time = 0.0f;
+	opensauce_pp_bloom_max_color[0] = 1.0f;
+	opensauce_pp_bloom_max_color[1] = 1.0f;
+	opensauce_pp_bloom_max_color[2] = 1.0f;
+	opensauce_pp_bloom_max_color[3] = 1.0f;
 	opensauce_pp_motion_blur_enabled = FALSE;
 	opensauce_pp_motion_blur_amount = 0.0f;
 	opensauce_pp_bloom_exposure = 1.0f;
-	global_gravity = OPENSAUCE_DEFAULT_GRAVITY;
+	if (cache_subengine_is_spv3())
+		opensauce_spv3_cfg_initialized = FALSE;
+	global_gravity = OPENSAUCE_DEFAULT_GRAVITY * opensauce_map_gravity_scale;
 }
 
 /* ---------- map lifecycle */
@@ -866,6 +937,12 @@ void opensauce_map_on_load(
 			byte const *scnr = NULL;
 			uint32_t bsp_mod_count = 0;
 
+			if (opensauce_cache_slice(tag_cache, loaded_bytes, data_addr, 0x40U, &scnr))
+			{
+				short scnr_type = 0;
+				memcpy(&scnr_type, scnr + 0x3C, sizeof(scnr_type));
+				opensauce_map_is_main_menu = (scnr_type == 2);
+			}
 			if (opensauce_cache_slice(tag_cache, loaded_bytes, data_addr, 0x514U, &scnr))
 			{
 				memcpy(&bsp_mod_count, scnr + OPENSAUCE_SCNR_BSP_MODIFIERS_OFFSET, sizeof(bsp_mod_count));
@@ -891,8 +968,11 @@ void opensauce_map_on_load(
 				continue;
 
 			memcpy(&gravity_scale, yelo + OPENSAUCE_YELO_GRAVITY_SCALE_OFFSET, sizeof(gravity_scale));
-			if (gravity_scale > 0.0f && gravity_scale <= 100.0f)
+			if (opensauce_finite_real(gravity_scale) && gravity_scale > 0.0f && gravity_scale <= 100.0f)
+			{
+				opensauce_map_gravity_scale = gravity_scale;
 				global_gravity = OPENSAUCE_DEFAULT_GRAVITY * gravity_scale;
+			}
 
 			opensauce_load_widgets_block(tag_cache, loaded_bytes, yelo + OPENSAUCE_YELO_UI_WIDGETS_OFFSET);
 
@@ -976,6 +1056,7 @@ void opensauce_map_dispose(
 		rasterizer_debug_options.f[1] = opensauce_saved_f1;
 		opensauce_initc_saved = FALSE;
 	}
+	opensauce_restore_weapon_triggers();
 	opensauce_reset_sound_gains();
 	opensauce_bsp_sets_dispose();
 	opensauce_transforms_dispose();
@@ -1273,6 +1354,12 @@ void opensauce_hs_lua_set_postprocess(
 	}
 }
 
+void opensauce_hs_lua_reset_postprocess(
+	void)
+{
+	memset(opensauce_lua_pp_overrides, 0, sizeof(opensauce_lua_pp_overrides));
+}
+
 static void opensauce_ensure_visor_bitmap_tags(void)
 {
 	int i;
@@ -1359,7 +1446,7 @@ long opensauce_hs_get_noise_bitmap_tag(
 	return opensauce_noise_bitmap_tag;
 }
 
-/* ---------- HS evaluators (26 functions) */
+/* ---------- hs evaluators */
 
 void opensauce_hs_abs_real_evaluate(
 	short function_index,
@@ -1487,7 +1574,7 @@ void opensauce_hs_object_data_set_real_evaluate(
 		char const *subkey = args[2].string_value;
 		real value = args[3].real_value;
 
-		if (obj && key)
+		if (obj && key && (value == value) && value > -1.0e30f && value < 1.0e30f)
 		{
 			if (opensauce_stricmp(key, "current_shield") == 0)
 			{
@@ -1574,7 +1661,7 @@ void opensauce_hs_physics_set_gravity_evaluate(
 	{
 		real scale = args[0].real_value;
 
-		if (scale >= 0.0f && scale <= 100.0f)
+		if (scale == scale && scale >= 0.0f && scale <= 100.0f)
 			global_gravity = OPENSAUCE_DEFAULT_GRAVITY * scale;
 		hs_return(thread_index, 0);
 	}
@@ -1629,7 +1716,8 @@ void opensauce_hs_player_data_set_real_evaluate(
 		struct player_datum *player = opensauce_player_get(args[0].short_value);
 		char const *key = args[1].string_value;
 
-		if (player && key && opensauce_stricmp(key, "speed") == 0)
+		if (player && key && opensauce_stricmp(key, "speed") == 0 &&
+			opensauce_finite_real(args[2].real_value) && args[2].real_value >= 0.0f && args[2].real_value <= 100.0f)
 			player->speed_multiplier = args[2].real_value;
 		hs_return(thread_index, 0);
 	}
@@ -1645,10 +1733,10 @@ void opensauce_hs_pp_bloom_set_maximum_color_evaluate(
 
 	if (args)
 	{
-		opensauce_pp_bloom_max_color[0] = args[0].real_value;
-		opensauce_pp_bloom_max_color[1] = args[1].real_value;
-		opensauce_pp_bloom_max_color[2] = args[2].real_value;
-		opensauce_pp_bloom_max_color[3] = args[3].real_value;
+		if (opensauce_finite_real(args[0].real_value)) opensauce_pp_bloom_max_color[0] = args[0].real_value;
+		if (opensauce_finite_real(args[1].real_value)) opensauce_pp_bloom_max_color[1] = args[1].real_value;
+		if (opensauce_finite_real(args[2].real_value)) opensauce_pp_bloom_max_color[2] = args[2].real_value;
+		if (opensauce_finite_real(args[3].real_value)) opensauce_pp_bloom_max_color[3] = args[3].real_value;
 		hs_return(thread_index, 0);
 	}
 }
@@ -1714,20 +1802,21 @@ void opensauce_hs_pp_set_effect_instance_fade_evaluate(
 		real end_val = args[2].real_value;
 		real duration = args[3].real_value;
 
-		if (idx >= 0 && idx < OPENSAUCE_MAX_PP_EFFECTS)
+		if (idx >= 0 && idx < OPENSAUCE_MAX_PP_EFFECTS &&
+			opensauce_finite_real(start_val) && opensauce_finite_real(end_val))
 		{
-			if (duration > 0.02f)
+			if (opensauce_finite_real(duration) && duration > 0.02f)
 			{
-				opensauce_pp_effects[idx].fade_start = start_val;
-				opensauce_pp_effects[idx].fade_target = end_val;
+				opensauce_pp_effects[idx].fade_start = PIN(start_val, 0.0f, 1.0f);
+				opensauce_pp_effects[idx].fade_target = PIN(end_val, 0.0f, 1.0f);
 				opensauce_pp_effects[idx].fade_duration = duration;
 				opensauce_pp_effects[idx].fade_elapsed = 0.0f;
-				opensauce_pp_effects[idx].fade = start_val;
+				opensauce_pp_effects[idx].fade = opensauce_pp_effects[idx].fade_start;
 			}
-			else
+			else if (duration == duration)
 			{
 				opensauce_pp_effects[idx].fade_duration = 0.0f;
-				opensauce_pp_effects[idx].fade = end_val;
+				opensauce_pp_effects[idx].fade = PIN(end_val, 0.0f, 1.0f);
 			}
 		}
 		hs_return(thread_index, 0);
@@ -1768,7 +1857,8 @@ void opensauce_hs_pp_set_effect_shader_variable_real_evaluate(
 		short var_idx = args[1].short_value;
 		real v0 = args[2].real_value;
 
-		if (opensauce_hud_effect_index != NONE && effect_idx == opensauce_hud_effect_index && var_idx == 0)
+		if (opensauce_hud_effect_index != NONE && effect_idx == opensauce_hud_effect_index && var_idx == 0 &&
+			opensauce_finite_real(v0))
 			opensauce_hud_walk = PIN(v0, 0.0f, 1.0f);
 		hs_return(thread_index, 0);
 	}
@@ -1958,7 +2048,7 @@ void opensauce_hs_unit_data_set_real_evaluate(
 		char const *key = args[1].string_value;
 		real val = args[2].real_value;
 
-		if (unit && key)
+		if (unit && key && (val == val) && val > -1.0e30f && val < 1.0e30f)
 		{
 			if (opensauce_stricmp(key, "driver_power") == 0)
 				unit->unit.seat_power[0] = PIN(val, 0.0f, 1.0f);
@@ -2016,7 +2106,7 @@ void opensauce_hs_weapon_data_set_real_evaluate(
 		char const *key = args[1].string_value;
 		real val = args[2].real_value;
 
-		if (weapon && key)
+		if (weapon && key && opensauce_finite_real(val))
 		{
 			if (opensauce_stricmp(key, "age") == 0)
 				weapon->weapon.age = val;
@@ -2045,7 +2135,8 @@ void opensauce_hs_weapon_data_trigger_set_real_evaluate(
 		char const *subkey = args[3].string_value;
 		real val = args[4].real_value;
 
-		if (weapon && weapon->definition_index != NONE && key)
+		if (weapon && weapon->definition_index != NONE && key &&
+			opensauce_finite_real(val) && val >= 0.0f && val <= 1000.0f)
 		{
 			char const *wname = tag_get_name(weapon->definition_index);
 
@@ -2062,7 +2153,41 @@ void opensauce_hs_weapon_data_trigger_set_real_evaluate(
 			{
 				struct weapon_trigger_definition *trigger = TAG_BLOCK_GET_ELEMENT(
 					&def->weapon.triggers, trigger_index, struct weapon_trigger_definition);
+				boolean modifying = (opensauce_stricmp(key, "rounds_per_second") == 0 ||
+					opensauce_stricmp(key, "spew_time") == 0);
 
+				if (modifying)
+				{
+					int bk_i;
+					boolean have_bk = FALSE;
+					int free_bk = NONE;
+
+					for (bk_i = 0; bk_i < OPENSAUCE_MAX_WEAPON_TRIGGER_BACKUPS; bk_i++)
+					{
+						if (opensauce_weapon_trigger_backups[bk_i].used)
+						{
+							if (opensauce_weapon_trigger_backups[bk_i].tag_index == weapon->definition_index &&
+								opensauce_weapon_trigger_backups[bk_i].trigger_index == trigger_index)
+							{
+								have_bk = TRUE;
+								break;
+							}
+						}
+						else if (free_bk == NONE)
+						{
+							free_bk = bk_i;
+						}
+					}
+					if (!have_bk && free_bk != NONE)
+					{
+						opensauce_weapon_trigger_backups[free_bk].used = TRUE;
+						opensauce_weapon_trigger_backups[free_bk].tag_index = weapon->definition_index;
+						opensauce_weapon_trigger_backups[free_bk].trigger_index = trigger_index;
+						opensauce_weapon_trigger_backups[free_bk].initial_rof = trigger->initial_rate_of_fire;
+						opensauce_weapon_trigger_backups[free_bk].final_rof = trigger->final_rate_of_fire;
+						opensauce_weapon_trigger_backups[free_bk].spew_time = trigger->spew_time;
+					}
+				}
 				if (opensauce_stricmp(key, "rounds_per_second") == 0)
 				{
 					if (!subkey || !subkey[0])
@@ -2148,42 +2273,52 @@ void opensauce_hs_object_data_set_vector_evaluate(
 		{
 			struct opensauce_runtime_vector const *vec = &opensauce_runtime_vectors[vec_index];
 
-			if (opensauce_stricmp(key, "position") == 0)
+			if (opensauce_finite_real(vec->x) && opensauce_finite_real(vec->y) && opensauce_finite_real(vec->z))
 			{
-				obj->object.position.x = vec->x;
-				obj->object.position.y = vec->y;
-				obj->object.position.z = vec->z;
-				ok = TRUE;
-			}
-			else if (opensauce_stricmp(key, "velocity") == 0 ||
-				opensauce_stricmp(key, "translational_velocity") == 0 ||
-				opensauce_stricmp(key, "transitional_velocity") == 0)
-			{
-				obj->object.translational_velocity.i = vec->x;
-				obj->object.translational_velocity.j = vec->y;
-				obj->object.translational_velocity.k = vec->z;
-				ok = TRUE;
-			}
-			else if (opensauce_stricmp(key, "angular_velocity") == 0)
-			{
-				obj->object.angular_velocity.i = vec->x;
-				obj->object.angular_velocity.j = vec->y;
-				obj->object.angular_velocity.k = vec->z;
-				ok = TRUE;
-			}
-			else if (opensauce_stricmp(key, "forward") == 0)
-			{
-				obj->object.forward.i = vec->x;
-				obj->object.forward.j = vec->y;
-				obj->object.forward.k = vec->z;
-				ok = TRUE;
-			}
-			else if (opensauce_stricmp(key, "up") == 0)
-			{
-				obj->object.up.i = vec->x;
-				obj->object.up.j = vec->y;
-				obj->object.up.k = vec->z;
-				ok = TRUE;
+				if (opensauce_stricmp(key, "position") == 0)
+				{
+					obj->object.position.x = vec->x;
+					obj->object.position.y = vec->y;
+					obj->object.position.z = vec->z;
+					ok = TRUE;
+				}
+				else if (opensauce_stricmp(key, "velocity") == 0 ||
+					opensauce_stricmp(key, "translational_velocity") == 0 ||
+					opensauce_stricmp(key, "transitional_velocity") == 0)
+				{
+					obj->object.translational_velocity.i = vec->x;
+					obj->object.translational_velocity.j = vec->y;
+					obj->object.translational_velocity.k = vec->z;
+					ok = TRUE;
+				}
+				else if (opensauce_stricmp(key, "angular_velocity") == 0)
+				{
+					obj->object.angular_velocity.i = vec->x;
+					obj->object.angular_velocity.j = vec->y;
+					obj->object.angular_velocity.k = vec->z;
+					ok = TRUE;
+				}
+				else if (opensauce_stricmp(key, "forward") == 0 || opensauce_stricmp(key, "up") == 0)
+				{
+					real len_sq = vec->x * vec->x + vec->y * vec->y + vec->z * vec->z;
+					if (opensauce_finite_real(len_sq) && len_sq >= 1.0e-8f)
+					{
+						real inv_len = 1.0f / (real)sqrt((double)len_sq);
+						if (opensauce_stricmp(key, "forward") == 0)
+						{
+							obj->object.forward.i = vec->x * inv_len;
+							obj->object.forward.j = vec->y * inv_len;
+							obj->object.forward.k = vec->z * inv_len;
+						}
+						else
+						{
+							obj->object.up.i = vec->x * inv_len;
+							obj->object.up.j = vec->y * inv_len;
+							obj->object.up.k = vec->z * inv_len;
+						}
+						ok = TRUE;
+					}
+				}
 			}
 		}
 		hs_return(thread_index, ok ? TRUE : FALSE);
@@ -2200,7 +2335,8 @@ void opensauce_hs_pp_bloom_set_exposure_evaluate(
 
 	if (args)
 	{
-		opensauce_pp_bloom_exposure = args[0].real_value;
+		if (opensauce_finite_real(args[0].real_value) && args[0].real_value >= 0.0f)
+			opensauce_pp_bloom_exposure = args[0].real_value;
 		(void)args[1].real_value;
 		hs_return(thread_index, 0);
 	}
@@ -2328,7 +2464,8 @@ void opensauce_hs_runtime_vector_set_evaluate(
 		real z = args[4].real_value;
 		boolean ok = FALSE;
 
-		if (op && vec_index >= 0 && vec_index < OPENSAUCE_MAX_RUNTIME_VECTORS)
+		if (op && vec_index >= 0 && vec_index < OPENSAUCE_MAX_RUNTIME_VECTORS &&
+			opensauce_finite_real(x) && opensauce_finite_real(y) && opensauce_finite_real(z))
 		{
 			struct opensauce_runtime_vector *vec = &opensauce_runtime_vectors[vec_index];
 

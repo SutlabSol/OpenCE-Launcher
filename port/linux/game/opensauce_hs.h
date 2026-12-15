@@ -134,6 +134,9 @@ void opensauce_hs_lua_set_postprocess(
 	short effect_kind,
 	real value);
 
+void opensauce_hs_lua_reset_postprocess(
+	void);
+
 boolean opensauce_open_scripted_ui_widget(
 	char const *widget_name);
 

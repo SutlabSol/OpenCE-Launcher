@@ -21,7 +21,7 @@ unsigned char *launchpad_art_render_rgba(
 /* Uploads a rendered Launchpad element to an OpenGL texture (menu_files.c). */
 unsigned int launchpad_art_texture(const char *spec, unsigned long *levels);
 
-/* Caches Halo logo (is_logo=1) and campaign backdrop (is_logo=0) pushed from ui.map. */
+/* Caches a ui.map bitmap by slot (0=opence bg, 1=xbox logo, 2=xbox bg). */
 void launchpad_art_set_haloce_bitmap(
 	int is_logo,
 	const unsigned char *data,

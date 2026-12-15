@@ -15,9 +15,7 @@ menus without modifying Custom Edition map lists or vanilla .map caches.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-extern void platform_translate_data_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
-extern int platform_enum_host_files(const char *host_dir, void (*callback)(const char *name, void *context), void *context);
+#include <xtl.h>
 
 enum
 {
@@ -119,12 +117,19 @@ static void add_entry(
 	short idx;
 	struct spv3_map_entry *e;
 	short base = base_for_list(kind);
+	char candidate[128];
 
 	if (spv3_maps.counts[kind] >= SPV3_MAX_ENTRIES)
 		return;
+	snprintf(candidate, sizeof(candidate), "%s%s", prefix, stem);
+	for (idx = 0; idx < spv3_maps.counts[kind]; idx++)
+	{
+		if (!_stricmp(spv3_maps.entries[kind][idx].level_name, candidate))
+			return;
+	}
 	idx = spv3_maps.counts[kind]++;
 	e = &spv3_maps.entries[kind][idx];
-	snprintf(e->level_name, sizeof(e->level_name), "%s%s", prefix, stem);
+	snprintf(e->level_name, sizeof(e->level_name), "%s", candidate);
 	if (meta)
 	{
 		ustrncpy(e->display_name, meta->title, NUMBEROF(e->display_name) - 1);
@@ -189,15 +194,35 @@ static void spv3_enum_cb(const char *filename, void *context)
 	}
 }
 
+void spv3_maps_invalidate(void)
+{
+	spv3_maps.scanned = FALSE;
+}
+
 void spv3_maps_scan(void)
 {
-	char host_dir[512];
+	char pattern[128];
+	WIN32_FIND_DATAA data;
+	HANDLE find;
 	short k, i;
 
 	memset(&spv3_maps, 0, sizeof(spv3_maps));
-	platform_translate_data_path("d:\\spv34_maps", host_dir, sizeof(host_dir));
-	if (host_dir[0])
-		platform_enum_host_files(host_dir, spv3_enum_cb, NULL);
+	snprintf(pattern, sizeof(pattern), "%s*.yelo", SPV3_MAP_DIRECTORY);
+	find = FindFirstFileA(pattern, &data);
+	if (find != INVALID_HANDLE_VALUE)
+	{
+		do
+		{
+			char name[sizeof(data.cFileName) + 1];
+
+			if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+				continue;
+			memcpy(name, data.cFileName, sizeof(data.cFileName));
+			name[sizeof(data.cFileName)] = 0;
+			spv3_enum_cb(name, NULL);
+		} while (FindNextFileA(find, &data));
+		CloseHandle(find);
+	}
 
 	for (k = 0; k < _spv3_list_count; k++)
 	{

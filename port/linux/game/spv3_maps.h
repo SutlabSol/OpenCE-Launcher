@@ -25,6 +25,7 @@ enum spv3_map_list_kind
 #define SPV3_MAPS_PER_LIST           256
 
 void spv3_maps_scan(void);
+void spv3_maps_invalidate(void);
 
 short spv3_maps_count(enum spv3_map_list_kind list_kind);
 short spv3_maps_display_index(enum spv3_map_list_kind list_kind, short entry);

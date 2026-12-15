@@ -108,7 +108,8 @@ symbols in this file:
 extern void halo_screen_spv3_postprocess(short x0, short y0, short x1, short y1,
 	struct xgpu_spv3_post_params const *params);
 extern void halo_screen_spv3_postprocess_reset(void);
-extern boolean render_sky_sun(short sky_index, real_vector3d *direction, real_rgb_color *color);
+/* port: source/render/render_sky.c */
+extern boolean render_sky_sun(short sky_index, real_vector3d *direction, real_rgb_color *color, real *power);
 
 struct spv3_prev_camera_state
 {
@@ -862,7 +863,8 @@ static void render_window(
 					{
 						real_vector3d sun_dir;
 						real_rgb_color sun_col;
-						if (render_sky_sun((short)render.visible_sky_index, &sun_dir, &sun_col))
+						real sun_power;
+						if (render_sky_sun((short)render.visible_sky_index, &sun_dir, &sun_col, &sun_power))
 						{
 							float facing = sun_dir.i * rasterizer_camera->forward.i +
 								sun_dir.j * rasterizer_camera->forward.j +

@@ -278,8 +278,8 @@ static char const *custom_edition_level_split(
 	return NULL;
 }
 
-/* whether <folder><name><extension> (or .yelo for maps), made in path, exists */
-static boolean maps_folder_has(
+/* whether <folder><name><extension> (exact extension only), made in path, exists */
+static boolean maps_folder_has_exact(
 	char const *folder,
 	char const *name,
 	char const *extension,
@@ -294,14 +294,29 @@ static boolean maps_folder_has(
 	}
 	sprintf(path, "%s%s%s", folder, name, extension);
 
-	if (file_path_exists(path))
-		return TRUE;
-	if (!strcmp(extension, MAP_FILE_EXTENSION) &&
-		strlen(folder) + strlen(name) + strlen(YELO_FILE_EXTENSION) < MAP_PATH_SIZE)
+	return file_path_exists(path);
+}
+
+/* whether <folder><name><extension> (or .yelo for maps), made in path, exists */
+static boolean maps_folder_has(
+	char const *folder,
+	char const *name,
+	char const *extension,
+	char *path)
+{
+	boolean prefer_yelo = !strcmp(extension, MAP_FILE_EXTENSION) &&
+		(!strcmp(folder, YELO_MAP_DIRECTORY) || !strcmp(folder, SPV3_MAP_DIRECTORY));
+
+	if (prefer_yelo)
 	{
-		sprintf(path, "%s%s%s", folder, name, YELO_FILE_EXTENSION);
-		return file_path_exists(path);
+		if (maps_folder_has_exact(folder, name, YELO_FILE_EXTENSION, path))
+			return TRUE;
+		return maps_folder_has_exact(folder, name, extension, path);
 	}
+	if (maps_folder_has_exact(folder, name, extension, path))
+		return TRUE;
+	if (!strcmp(extension, MAP_FILE_EXTENSION))
+		return maps_folder_has_exact(folder, name, YELO_FILE_EXTENSION, path);
 	return FALSE;
 }
 
@@ -369,6 +384,12 @@ static boolean custom_edition_map_named(
 	{
 		if (maps_folder_has(preferred_dir, name, MAP_FILE_EXTENSION, path))
 			return TRUE;
+		if (!_stricmp(preferred_dir, YELO_MAP_DIRECTORY))
+		{
+			char const *leaf = tag_name_strip_path(name);
+			if (leaf != name && maps_folder_has(YELO_MAP_DIRECTORY, leaf, MAP_FILE_EXTENSION, path))
+				return TRUE;
+		}
 		if (!strcmp(preferred_dir, CUSTOM_EDITION_MAP_DIRECTORY) &&
 			maps_folder_has(CUSTOM_EDITION_INSTALL_MAP_DIRECTORY, name, MAP_FILE_EXTENSION, path))
 			return TRUE;
@@ -508,24 +529,24 @@ static boolean custom_edition_resource_map_path_for_map_mod(
 	{
 		snprintf(prefixed, sizeof(prefixed), "%s_%s", mod_name, name);
 		if (custom_edition_parent_dir(map_path, map_dir) &&
-			maps_folder_has(map_dir, prefixed, MAP_FILE_EXTENSION, path))
+			maps_folder_has_exact(map_dir, prefixed, MAP_FILE_EXTENSION, path))
 			return TRUE;
 		if (map_path && _strnicmp(map_path, YELO_MAP_DIRECTORY, strlen(YELO_MAP_DIRECTORY)) == 0 &&
-			maps_folder_has(YELO_MAP_DIRECTORY, prefixed, MAP_FILE_EXTENSION, path))
+			maps_folder_has_exact(YELO_MAP_DIRECTORY, prefixed, MAP_FILE_EXTENSION, path))
 			return TRUE;
 	}
 	if (custom_edition_parent_dir(map_path, map_dir) &&
-		maps_folder_has(map_dir, name, MAP_FILE_EXTENSION, path))
+		maps_folder_has_exact(map_dir, name, MAP_FILE_EXTENSION, path))
 		return TRUE;
 	if (map_path && _strnicmp(map_path, YELO_MAP_DIRECTORY, strlen(YELO_MAP_DIRECTORY)) == 0 &&
-		maps_folder_has(YELO_MAP_DIRECTORY, name, MAP_FILE_EXTENSION, path))
+		maps_folder_has_exact(YELO_MAP_DIRECTORY, name, MAP_FILE_EXTENSION, path))
 		return TRUE;
-	if (maps_folder_has(CUSTOM_EDITION_MAP_DIRECTORY, name, MAP_FILE_EXTENSION, path))
+	if (maps_folder_has_exact(CUSTOM_EDITION_MAP_DIRECTORY, name, MAP_FILE_EXTENSION, path))
 		return TRUE;
-	if (maps_folder_has(CUSTOM_EDITION_INSTALL_MAP_DIRECTORY, name, MAP_FILE_EXTENSION, path))
+	if (maps_folder_has_exact(CUSTOM_EDITION_INSTALL_MAP_DIRECTORY, name, MAP_FILE_EXTENSION, path))
 		return TRUE;
 	if (map_path_is_spv3_dir(map_path) &&
-		maps_folder_has(SPV3_MAP_DIRECTORY, name, MAP_FILE_EXTENSION, path))
+		maps_folder_has_exact(SPV3_MAP_DIRECTORY, name, MAP_FILE_EXTENSION, path))
 		return TRUE;
 	if (custom_edition_parent_dir(map_path, map_dir))
 		snprintf(path, MAP_PATH_SIZE, "%s%s%s", map_dir, name, MAP_FILE_EXTENSION);
@@ -815,16 +836,24 @@ static int custom_edition_extent_allocate(
 	(void)is_fallback;
 	if (!globals || !out_virtual_offset || type <= _resource_map_none || type >= NUMBER_OF_RESOURCE_MAP_TYPES)
 		return 0;
+	if (!globals->resource_maps[type] || !globals->resource_files[type].stream ||
+		file_offset > globals->resource_files[type].source.size ||
+		(uint64_t)size > globals->resource_files[type].source.size - file_offset)
+		return 0;
 	if (globals->extent_count >= 0x10000000U)
 		return 0;
 
 	if (globals->extent_count == globals->extent_capacity)
 	{
 		uint32_t new_cap = globals->extent_capacity ? globals->extent_capacity * 2U : 2048U;
-		struct custom_edition_virtual_extent *grown = (struct custom_edition_virtual_extent *)realloc(
-			globals->extents, (size_t)new_cap * sizeof(*grown));
+		struct custom_edition_virtual_extent *grown = (struct custom_edition_virtual_extent *)malloc(
+			(size_t)new_cap * sizeof(*grown));
 		if (!grown)
 			return 0;
+		if (globals->extents && globals->extent_count > 0)
+			memcpy(grown, globals->extents, (size_t)globals->extent_count * sizeof(*grown));
+		if (globals->extents)
+			free(globals->extents);
 		globals->extents = grown;
 		globals->extent_capacity = new_cap;
 	}
@@ -931,7 +960,9 @@ scripts given this build's functions and their models converted, all from
 tags the checks passed. */
 static boolean custom_edition_cache_tags_convert(
 	uint8_t *tag_cache,
-	struct custom_edition_load_report *report)
+	struct custom_edition_load_report *report,
+	struct cache_file_identity const *identity,
+	char const *map_path)
 {
 	struct custom_edition_cache_globals *globals = &custom_edition_cache_globals;
 	uint32_t loaded_bytes = report->tag_data_bytes + report->resource_tag_bytes;
@@ -1032,6 +1063,12 @@ static boolean custom_edition_cache_tags_convert(
 	if (!custom_edition_cache_tags_validate(tag_cache, report))
 		return FALSE;
 	loaded_bytes = report->tag_data_bytes + report->resource_tag_bytes;
+	{
+		enum cache_subengine_kind kind = opensauce_cache_classify_loaded(
+			identity, map_path, tag_cache, loaded_bytes);
+
+		cache_subengine_activate(kind, tag_cache, loaded_bytes, map_path);
+	}
 	map_loading_conversion(.85f);
 	if (!custom_edition_bitmaps_verify(tag_cache, loaded_bytes) ||
 		!custom_edition_reordered_bitmaps_find(tag_cache, loaded_bytes, custom_edition_cache_globals.behaviours) ||
@@ -1178,6 +1215,13 @@ boolean custom_edition_map_find_version(
 		if (maps_folder_has(preferred_dir, name, MAP_FILE_EXTENSION, path) &&
 			map_share_map_version(path, &found_version) && found_version == version)
 			return TRUE;
+		if (!_stricmp(preferred_dir, YELO_MAP_DIRECTORY))
+		{
+			char const *leaf = tag_name_strip_path(name);
+			if (leaf != name && maps_folder_has(YELO_MAP_DIRECTORY, leaf, MAP_FILE_EXTENSION, path) &&
+				map_share_map_version(path, &found_version) && found_version == version)
+				return TRUE;
+		}
 		if (!_stricmp(preferred_dir, CUSTOM_EDITION_MAP_DIRECTORY) &&
 			maps_folder_has(CUSTOM_EDITION_INSTALL_MAP_DIRECTORY, name, MAP_FILE_EXTENSION, path) &&
 			map_share_map_version(path, &found_version) && found_version == version)
@@ -1253,7 +1297,7 @@ boolean custom_edition_resource_map_file_path(
 	{
 		if (!strcmp(maps_folder(folder), SPV3_MAP_DIRECTORY))
 			continue;
-		if (maps_folder_has(maps_folder(folder), resource_map_type_describe((enum resource_map_type)type),
+		if (maps_folder_has_exact(maps_folder(folder), resource_map_type_describe((enum resource_map_type)type),
 			MAP_FILE_EXTENSION, path))
 		{
 			return TRUE;
@@ -1418,14 +1462,14 @@ boolean custom_edition_cache_present(
 	struct cache_file_identity identity;
 	enum cache_file_status status = _cache_file_status_read_failed;
 	uint32_t needed = 0;
-	short folder;
 	short type;
 
 	{
 		char const *dir = custom_edition_level_split(level_name, NULL);
+		boolean is_spv3_level = (dir != NULL && !strcmp(dir, SPV3_MAP_DIRECTORY));
 		is_yelo_level = (dir != NULL && !strcmp(dir, YELO_MAP_DIRECTORY));
-		folder_label = is_yelo_level ? "yelo_maps" : "custom_maps";
-		ext_label = is_yelo_level ? ".yelo" : ".map";
+		folder_label = is_spv3_level ? "spv34_maps" : (is_yelo_level ? "yelo_maps" : "custom_maps");
+		ext_label = (is_spv3_level || is_yelo_level) ? ".yelo" : ".map";
 	}
 
 	/* (another version's tags are not the host's: the objects the host sends
@@ -1604,6 +1648,7 @@ struct cache_file_tag_header *custom_edition_cache_tags_load(
 		if (status != _cache_file_status_ok)
 		{
 			error(_error_silent, "custom edition: resource map '%s': %s", resource_path, cache_file_status_describe(status));
+			custom_edition_file_close(&globals->resource_files[type]);
 			continue;
 		}
 		globals->resource_maps[type] = &globals->resource_map_storage[type];
@@ -1644,15 +1689,8 @@ struct cache_file_tag_header *custom_edition_cache_tags_load(
 		return NULL;
 	}
 	custom_edition_cache_report_log(&report);
-	{
-		uint32_t initial_bytes = report.tag_data_bytes + report.resource_tag_bytes;
-		enum cache_subengine_kind kind = opensauce_cache_classify_loaded(
-			&identity, path, tag_cache, initial_bytes);
-
-		cache_subengine_activate(kind, tag_cache, initial_bytes, path);
-	}
 	map_loading_conversion(.15f);
-	if (!custom_edition_cache_tags_convert(tag_cache, &report))
+	if (!custom_edition_cache_tags_convert(tag_cache, &report, &identity, path))
 	{
 		error(_error_silent, "custom edition: cannot run '%s'", path);
 		snprintf(globals->last_load_error, sizeof(globals->last_load_error),
@@ -1713,6 +1751,13 @@ boolean custom_edition_cache_tags_loaded(
 	void)
 {
 	return custom_edition_cache_globals.tags_loaded;
+}
+
+unsigned long custom_edition_cache_loaded_bytes(
+	void)
+{
+	return custom_edition_cache_globals.tags_loaded ?
+		(unsigned long)custom_edition_cache_globals.loaded_bytes : 0UL;
 }
 
 boolean custom_edition_cache_spv3_loaded(

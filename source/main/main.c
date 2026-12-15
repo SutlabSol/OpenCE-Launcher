@@ -1215,6 +1215,8 @@ void main_goto_main_menu(
 {
 	main_globals.switch_to_structure_bsp_index = NONE;
 	main_globals.saving_map = FALSE;
+	/* port: drop any deferred solo map load when returning to the main menu */
+	main_globals.defer_map_change = FALSE;
 	main_globals.want_to_be_at_main_menu = TRUE;
 	return;
 }
@@ -2707,6 +2709,17 @@ void main_set_map_name(
 	main_globals.allow_persistent_storage = TRUE;
 	if ((game_in_editor() || game_in_progress()) && main_globals.connection == _game_connection_local)
 		main_globals.defer_map_change = TRUE;
+	return;
+}
+
+/* port: reset the remembered solo map name on mode switches without deferring a map change */
+void main_reset_solo_map_name(
+	char const *map_name)
+{
+	if (!map_name || !map_name[0])
+		return;
+	csstrncpy(main_globals.soloplayer_map_name, map_name, NUMBEROF(main_globals.soloplayer_map_name) - 1);
+	main_globals.soloplayer_map_name[NUMBEROF(main_globals.soloplayer_map_name) - 1] = 0;
 	return;
 }
 

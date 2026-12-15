@@ -3,7 +3,6 @@ SPV3_RAGDOLLS.H
 
 Clean-room client-side articulated PBD ragdoll physics solver with per-faction
 body weight scaling for SPV3.4 (strictly isolated to SPV3 mode).
-Strict C89 (gnu89) across Windows, Linux, Android, and Web.
 */
 
 #ifndef __SPV3_RAGDOLLS_H
@@ -153,8 +152,8 @@ struct spv3_swaying_plant
 };
 
 /* Callback used by the PBD solver for world/floor contact queries.
- * Return TRUE if segment from start -> start+delta hits a surface, writing
- * hit_point and unit hit_normal pointing outward. */
+   Return TRUE if segment from start -> start+delta hits a surface, writing
+   hit_point and unit hit_normal pointing outward. */
 typedef boolean (*spv3_ragdoll_collide_fn)(
 	void *ctx,
 	long ignore_object_index,
@@ -188,7 +187,6 @@ boolean spv3_scenery_is_loose(
 real spv3_scenery_mass_kg(char const *tag_name, real bounding_diameter);
 boolean spv3_scenery_is_plant(char const *tag_name);
 
-/* Pure PBD / rigid-prop / plant-spring solvers & matrix reconstruction. */
 void spv3_ragdoll_solve_body(
 	struct spv3_ragdoll_body *body,
 	real dt,
@@ -216,7 +214,6 @@ void spv3_prop_solve_step(
 	spv3_ragdoll_collide_fn collide_fn,
 	void *collide_ctx);
 
-/* Runtime SPV3 engine integration hooks. */
 boolean spv3_ragdolls_active(void);
 void spv3_ragdoll_reset(void);
 void spv3_ragdoll_object_deleted(long object_index);

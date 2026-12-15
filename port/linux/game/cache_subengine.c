@@ -5,7 +5,6 @@ Central lifecycle dispatch for Xbox, MCC, Halo Custom Edition, generic
 OpenSauce (.yelo), and SPV3 sub-engines. Guarantees that OpenSauce and
 SPV3 systems initialize only when their corresponding cache tier is active
 and tear down cleanly on unload or mode transitions.
-Strict C89 (gnu89) across Windows, Linux, Android, and Web.
 */
 
 #include "cseries.h"
@@ -330,6 +329,7 @@ void cache_subengine_on_post_frame(real dt)
 
 void cache_subengine_on_mode_switch(void)
 {
+	ce_lua_on_map_unload();
 	text_hires_invalidate_fonts();
 	halo_menus_art_invalidate_themed();
 	spv3_menu_reset_for_mode_switch();

@@ -615,6 +615,57 @@ static int test_freefall_antipop_antiworm(void)
 	return 0;
 }
 
+static int test_nan_safety(void)
+{
+	real_vector3d v;
+	struct spv3_swaying_plant plant;
+	struct spv3_loose_prop prop;
+	volatile float zero_f = 0.0f;
+	real nan_val = zero_f / zero_f;
+	real inf_val = 1.0f / zero_f;
+
+	v.i = nan_val;
+	v.j = 1.0f;
+	v.k = 0.0f;
+	if (spv3_rd_vec_norm(&v)) {
+		fprintf(stderr, "FAIL spv3_rd_vec_norm accepted NaN\n");
+		return 1;
+	}
+
+	memset(&plant, 0, sizeof(plant));
+	plant.active = TRUE;
+	plant.awake = TRUE;
+	plant.node_count = 1;
+	plant.omega = 6.0f;
+	plant.damping_ratio = 0.25f;
+	plant.max_tilt_rad = 0.4f;
+	plant.vel_x = inf_val;
+	set_identity_mat4x3(&plant.init_mats[0]);
+	plant.out_matrices[0] = plant.init_mats[0];
+	spv3_plant_step_spring(&plant, SPV3_RAGDOLL_FIXED_DT);
+	if (!spv3_rd_finite_float(plant.tilt_x) || !spv3_rd_finite_float(plant.vel_x) ||
+		!spv3_rd_finite_float(plant.tilt_y) || !spv3_rd_finite_float(plant.vel_y)) {
+		fprintf(stderr, "FAIL spv3_plant_step_spring left non-finite state on Inf vel\n");
+		return 1;
+	}
+
+	memset(&prop, 0, sizeof(prop));
+	prop.active = TRUE;
+	prop.awake = TRUE;
+	prop.node_count = 1;
+	prop.mass_kg = 20.0f;
+	prop.rot.forward.i = 1.0f;
+	prop.rot.left.j = 1.0f;
+	prop.rot.up.k = 1.0f;
+	prop.ang_vel.i = nan_val;
+	spv3_prop_solve_step(&prop, SPV3_RAGDOLL_FIXED_DT, 3.20866f, floor_collide, NULL);
+	if (!spv3_rd_finite_float(prop.pos.x) || !spv3_rd_finite_float(prop.ang_vel.i)) {
+		fprintf(stderr, "FAIL spv3_prop_solve_step left non-finite state on NaN ang_vel\n");
+		return 1;
+	}
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	if (argc < 2) {
@@ -638,6 +689,9 @@ int main(int argc, char **argv)
 	}
 	if (strcmp(argv[1], "freefall-antipop-antiworm") == 0) {
 		return test_freefall_antipop_antiworm();
+	}
+	if (strcmp(argv[1], "nan-safety") == 0) {
+		return test_nan_safety();
 	}
 	fprintf(stderr, "unknown subtest: %s\n", argv[1]);
 	return 2;

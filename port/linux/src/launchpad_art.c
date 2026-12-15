@@ -4098,7 +4098,6 @@ unsigned char *launchpad_art_render_spv3_menu_art_rgba(
 
 	lp_ensure_spv3_ui_cache(data_root);
 
-	/* 1. Stadium Action Pills (real 3-sliced back_button__f0 / __f1) */
 	if (!lp_stricmp(leaf, "text_button_background__0.png") ||
 		!lp_stricmp(leaf, "text_button_background__1.png"))
 	{
@@ -4112,7 +4111,6 @@ unsigned char *launchpad_art_render_spv3_menu_art_rgba(
 		return canvas;
 	}
 
-	/* 2. Focused List Selection Bars & Option Spinners (real 2-sliced listbmp__f1) */
 	if (strstr(leaf, "list_item_bkd__1") || strstr(leaf, "list_item_bkd_top__1") ||
 		strstr(leaf, "sel_list_item_bkd__1") || strstr(leaf, "sel_list_item_bkd__2") ||
 		strstr(leaf, "sel_list_item_bkd_top__1") || strstr(leaf, "sel_list_item_bkd_top__2") ||
@@ -4126,7 +4124,6 @@ unsigned char *launchpad_art_render_spv3_menu_art_rgba(
 		return canvas;
 	}
 
-	/* 3. Unfocused Server / Option Rows (subtle dark frosted glass) */
 	if (strstr(leaf, "server_item_bkds__0") || strstr(leaf, "option_bkds__0") ||
 		strstr(leaf, "option_bkds_sm__0") || strstr(leaf, "option_bkds_sm2__0") ||
 		strstr(leaf, "spinner_list_3_wide_item_background__0"))
@@ -4141,7 +4138,6 @@ unsigned char *launchpad_art_render_spv3_menu_art_rgba(
 		return canvas;
 	}
 
-	/* 4. Quit / Return to Launchpad & Alert Modals (real cleaned quitdialog__f0) */
 	if (!lp_stricmp(leaf, "alert_bkd__0.png"))
 	{
 		canvas = calloc((size_t)(w * h * 4), 1);
@@ -4190,7 +4186,6 @@ unsigned char *launchpad_art_render_spv3_menu_art_rgba(
 		return canvas;
 	}
 
-	/* 5. Table & Panel Wireframes (45-deg top-right chamfered SPV3 frame) */
 	if (!lp_stricmp(leaf, "join_game_border__0.png") ||
 		!lp_stricmp(leaf, "sel_list_desc_bkd__0.png") ||
 		!lp_stricmp(leaf, "device_border__0.png") ||
@@ -4227,7 +4222,6 @@ unsigned char *launchpad_art_render_spv3_menu_art_rgba(
 	if (!lp_stricmp(leaf, "list_field__0.png"))
 		return calloc((size_t)(w * h * 4), 1);
 
-	/* 6. Server Browser Column Header Buttons */
 	if (strncmp(leaf, "server_header_background_", 25) == 0)
 	{
 		int focused = lp_ends_with_ci(leaf, "__1.png");
@@ -4249,7 +4243,6 @@ unsigned char *launchpad_art_render_spv3_menu_art_rgba(
 		return canvas;
 	}
 
-	/* 7. Real ui.yelo Chevrons (left, right, and 90-deg rotated up/down from 14x15 left chevron) */
 	if (strncmp(leaf, "arrow_sm_", 9) == 0)
 	{
 		const struct lp_rgba_image *src_arrow = NULL;
@@ -4307,7 +4300,7 @@ unsigned char *launchpad_art_render_spv3_menu_art_rgba(
 		}
 	}
 
-	/* 8. Screen Backdrop Vignette & Divider Line */
+	/* backdrop vignette and divider line */
 	if (!lp_stricmp(leaf, "gradient__0.png") ||
 		!lp_stricmp(leaf, "gradient_big__0.png") ||
 		!lp_stricmp(leaf, "semi_transparent_grey__0.png"))
@@ -4339,7 +4332,6 @@ unsigned char *launchpad_art_render_spv3_menu_art_rgba(
 		return canvas;
 	}
 
-	/* 9. Custom Menu Screen Headers (tracked uppercase QTypePro + subtle glow) */
 	if (strncmp(leaf, "header_", 7) == 0 && w >= 1024)
 	{
 		const stbtt_fontinfo *qtype = lp_ensure_spv3_qtype_ttf(data_root);

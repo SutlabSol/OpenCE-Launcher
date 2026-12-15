@@ -155,6 +155,8 @@ int main(int argc, char **argv)
 		id.opensauce_flags = 1;
 		CHECK(opensauce_cache_commit_bytes(&id, "d:\\yelo_maps\\old_lords.yelo", 0x04000000UL) ==
 			0x04000000UL, ".yelo gets 64 MiB tag cache");
+		CHECK(opensauce_cache_commit_bytes(&id, "d:\\custom_maps\\small_cap.map", 0x00800000UL) ==
+			0x00800000UL, "small capacity clamps plain CE commit bytes");
 		CHECK(opensauce_cache_classify_loaded(&id, "d:\\yelo_maps\\old_lords.yelo", tag_cache, sizeof(tag_cache)) ==
 			_cache_subengine_opensauce, "generic .yelo classifies as _cache_subengine_opensauce (NOT spv3)");
 
@@ -227,9 +229,10 @@ int main(int argc, char **argv)
 
 		reset_counters();
 		cache_subengine_on_mode_switch();
-		CHECK(test_text_invalidate_calls == 1 && test_art_invalidate_calls == 1 &&
-			test_menu_reset_calls == 1 && test_spv3_ragdoll_reset_calls == 1,
-			"mode switch invalidates caches and resets SPV3 transient state");
+		CHECK(test_lua_unload_calls == 1 && test_text_invalidate_calls == 1 &&
+			test_art_invalidate_calls == 1 && test_menu_reset_calls == 1 &&
+			test_spv3_ragdoll_reset_calls == 1,
+			"mode switch unloads Lua, invalidates caches, and resets SPV3 transient state");
 	}
 
 	CASE("spv3-scenario-routing")

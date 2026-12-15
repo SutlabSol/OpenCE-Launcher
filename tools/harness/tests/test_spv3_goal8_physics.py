@@ -119,6 +119,10 @@ def test_goal8_c_freefall_antipop_antiworm() -> None:
     _assert_case("freefall-antipop-antiworm")
 
 
+def test_goal8_c_nan_safety() -> None:
+    _assert_case("nan-safety")
+
+
 def test_goal8_wiring_and_isolation_guards() -> None:
     ragdoll_c = read("port/linux/game/spv3_ragdolls.c")
     damage_c = read("source/objects/damage.c")

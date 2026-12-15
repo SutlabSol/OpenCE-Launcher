@@ -1681,6 +1681,7 @@ static boolean level_list_initialize(struct widget_instance *list, short control
 	mcc_solo_list.first = mcc_solo_list.chosen = 0;
 	yelo_maps_rescan();
 	yelo_solo_list.first = yelo_solo_list.chosen = 0;
+	spv3_maps_scan();
 
 	if (!campaign_profile(controller, &profile))
 		return FALSE;
@@ -4261,13 +4262,14 @@ void spv3_menu_reset_for_mode_switch(void)
 	multiplayer.lobby_first = 0;
 	multiplayer.cooperative_maximum_players_set = FALSE;
 	spv3_pending_mp_mode = 0;
+	spv3_maps_invalidate();
 	if (!launchpad_spv3_full_ui_active())
 	{
 		struct game_variant stage_variant;
 		char stage_map[128];
 
 		if (spv3_coop_is_spv3_map(main_get_map_name()))
-			main_set_map_name("levels\\a10\\a10");
+			main_reset_solo_map_name("levels\\a10\\a10");
 		if (spv3_coop_is_spv3_map(main_get_multiplayer_map_name()))
 			main_set_multiplayer_map_name("levels\\test\\carousel\\carousel");
 		stage_map[0] = '\0';
@@ -4420,7 +4422,10 @@ static boolean map_list_initialize(struct widget_instance *list)
 		struct widget_instance *kind_row = named(list, "list_item_0_map_kind", 0);
 
 		spv3_maps_scan();
-		map_list.spv3_filter = (pending >= 0 && pending <= 2) ? pending : 0;
+		if (!ui_widget_port_going_back())
+			map_list.spv3_filter = (pending >= 0 && pending <= 2) ? pending : 0;
+		else if (map_list.spv3_filter < 0 || map_list.spv3_filter > 2)
+			map_list.spv3_filter = 0;
 		map_list.kind = (map_list.spv3_filter == 1) ? 1 : 0;
 		map_list.step = MAP_STEP_MAPS;
 		map_kind_set(list, map_list.kind);
@@ -4429,7 +4434,6 @@ static boolean map_list_initialize(struct widget_instance *list)
 			kind_row->visible = (map_list.spv3_filter == 2);
 		if (map_list.spv3_filter != 2 && focused_row(list) == 0)
 			focus_row(list, 1);
-		spv3_pending_mp_mode = 0;
 		return TRUE;
 	}
 	mcc_maps_rescan();

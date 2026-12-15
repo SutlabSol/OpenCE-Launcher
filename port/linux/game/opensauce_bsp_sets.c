@@ -357,14 +357,12 @@ void opensauce_bsp_sets_apply_bsp(
 		os_bsp_apply_lightmap_tag(state->active_lightmap_tag_index);
 }
 
-boolean opensauce_bsp_sets_set_lightmap_set(
+static boolean os_bsp_apply_lightmap_index(
 	short bsp_index,
-	char const *set_name)
+	long set_index)
 {
 	struct os_bsp_modifier_state *state;
-	long i;
-	long target_tag = NONE;
-	boolean found = FALSE;
+	long target_tag;
 
 	if (bsp_index < 0 || bsp_index >= OS_MAX_BSPS)
 		return FALSE;
@@ -372,7 +370,7 @@ boolean opensauce_bsp_sets_set_lightmap_set(
 	if (!state->present)
 		return FALSE;
 
-	if (!set_name || !set_name[0] || os_bsp_stricmp(set_name, "default") == 0)
+	if (set_index < 0)
 	{
 		state->active_lightmap_set_index = NONE;
 		state->active_lightmap_tag_index = NONE;
@@ -380,20 +378,13 @@ boolean opensauce_bsp_sets_set_lightmap_set(
 			os_bsp_apply_lightmap_tag(state->original_lightmap_index);
 		return TRUE;
 	}
-
-	for (i = 0; i < state->lightmap_set_count; i++)
-	{
-		if (os_bsp_stricmp(state->lightmap_sets[i].name, set_name) == 0)
-		{
-			target_tag = state->lightmap_sets[i].bitm_tag_index;
-			found = TRUE;
-			break;
-		}
-	}
-	if (!found || target_tag == NONE)
+	if (set_index >= state->lightmap_set_count)
+		return FALSE;
+	target_tag = state->lightmap_sets[set_index].bitm_tag_index;
+	if (!tag_index_is_group(target_tag, BITMAP_GROUP_TAG))
 		return FALSE;
 
-	state->active_lightmap_set_index = i;
+	state->active_lightmap_set_index = set_index;
 	state->active_lightmap_tag_index = target_tag;
 	if (bsp_index == global_structure_bsp_index_get())
 	{
@@ -406,6 +397,30 @@ boolean opensauce_bsp_sets_set_lightmap_set(
 		os_bsp_apply_lightmap_tag(target_tag);
 	}
 	return TRUE;
+}
+
+boolean opensauce_bsp_sets_set_lightmap_set(
+	short bsp_index,
+	char const *set_name)
+{
+	struct os_bsp_modifier_state *state;
+	long i;
+
+	if (bsp_index < 0 || bsp_index >= OS_MAX_BSPS)
+		return FALSE;
+	state = &os_bsp_modifiers[bsp_index];
+	if (!state->present)
+		return FALSE;
+
+	if (!set_name || !set_name[0] || os_bsp_stricmp(set_name, "default") == 0)
+		return os_bsp_apply_lightmap_index(bsp_index, NONE);
+
+	for (i = 0; i < state->lightmap_set_count; i++)
+	{
+		if (os_bsp_stricmp(state->lightmap_sets[i].name, set_name) == 0)
+			return os_bsp_apply_lightmap_index(bsp_index, i);
+	}
+	return FALSE;
 }
 
 boolean opensauce_bsp_sets_set_sky_set(
@@ -495,11 +510,11 @@ void opensauce_bsp_sets_apply_indices(
 	if (lightmap_index < 0)
 	{
 		if (state->active_lightmap_set_index != NONE)
-			opensauce_bsp_sets_set_lightmap_set(bsp_index, "default");
+			os_bsp_apply_lightmap_index(bsp_index, NONE);
 	}
 	else if (lightmap_index < state->lightmap_set_count && state->active_lightmap_set_index != lightmap_index)
 	{
-		opensauce_bsp_sets_set_lightmap_set(bsp_index, state->lightmap_sets[lightmap_index].name);
+		os_bsp_apply_lightmap_index(bsp_index, lightmap_index);
 	}
 
 	if (sky_index < 0)
