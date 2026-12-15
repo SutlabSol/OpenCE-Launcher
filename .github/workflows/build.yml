@@ -352,13 +352,12 @@ jobs:
 
   web:
     needs: version
-    if: ${{ !cancelled() && !failure() }}
     # Emscripten (emsdk, the version below, cached) builds the web port's
     # site (port/web/README.md); the tests check its graph, the page's
     # importer and service worker, its sockets, that it starts in a
     # headless Chromium (with no game data, as far as the menus' map), and
     # that two browsers join a room through a local MQTT broker.
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.web }}
+    if: ${{ !cancelled() && !failure() && github.event_name == 'workflow_dispatch' && inputs.web }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
