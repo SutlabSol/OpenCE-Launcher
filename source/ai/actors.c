@@ -592,6 +592,7 @@ void actors_initialize_for_new_map(
 	data_make_valid(actor_data);
 	data_make_valid(swarm_data);
 	data_make_valid(swarm_component_data);
+	opensauce_transforms_reset_runtime();
 
 	return;
 }
@@ -599,6 +600,7 @@ void actors_initialize_for_new_map(
 void actors_dispose_from_old_map(
 	void)
 {
+	opensauce_transforms_reset_runtime();
 	data_make_invalid(actor_data);
 	data_make_invalid(swarm_data);
 	data_make_invalid(swarm_component_data);

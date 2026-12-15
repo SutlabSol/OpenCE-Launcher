@@ -23,6 +23,7 @@ Strict C89 (gnu89) across Windows, Linux, Android, and Web.
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
 
+#include "cache_subengine.h"
 #include "launchpad_mode.h"
 #include "opensauce_hs.h"
 #include "spv3_ragdolls.h"
@@ -1706,6 +1707,8 @@ static void spv3_ragdoll_sync_config(
 
 static boolean spv3_physics_mode_active(void)
 {
+	if (!cache_subengine_is_spv3())
+		return FALSE;
 	if (!launchpad_is_spv3_theme_active())
 		return FALSE;
 	if (main_menu_is_active())
@@ -2077,15 +2080,30 @@ static void spv3_ragdoll_spawn_from_unit(long unit_index)
 	for (i = 0; i < body->node_count; i++)
 	{
 		struct model_node const *mn = &nodes[i];
-		real_matrix4x3 inv_parent;
 		short p = mn->parent_node_index;
-		real mass = 1.2f;
 
 		if (i == 0 || p < 0 || p >= body->node_count)
 			p = -1;
 		body->parent[i] = p;
 		body->primary_child[i] = -1;
 		body->is_sim[i] = spv3_ragdoll_node_is_simulated(i, mn->name) ? 1 : 0;
+	}
+	/* Promote intermediate non-simulated ancestors (e.g. flood_wolf body, flood_captain center, mantis midleg)
+	   so simulated child bones never detach from the torso during distance solves. */
+	for (i = body->node_count - 1; i >= 1; i--)
+	{
+		short p = body->parent[i];
+		if (body->is_sim[i] && p >= 0 && p < body->node_count)
+			body->is_sim[p] = 1;
+	}
+
+	for (i = 0; i < body->node_count; i++)
+	{
+		struct model_node const *mn = &nodes[i];
+		real_matrix4x3 inv_parent;
+		short p = body->parent[i];
+		real mass = 1.2f;
+
 		body->out_matrices[i] = live_mats[i];
 		if (!spv3_rd_finite_matrix4x3(&body->out_matrices[i]))
 		{

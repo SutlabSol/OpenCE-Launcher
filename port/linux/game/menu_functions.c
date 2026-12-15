@@ -4245,7 +4245,11 @@ static struct yelo_map_browser yelo_host_browsers[2];
 void spv3_menu_reset_for_mode_switch(void)
 {
 	csmemset(&map_list, 0, sizeof(map_list));
+	csmemset(&level_list, 0, sizeof(level_list));
+	csmemset(&mcc_solo_list, 0, sizeof(mcc_solo_list));
+	csmemset(mcc_solo_browsers, 0, sizeof(mcc_solo_browsers));
 	csmemset(&mcc_host_list, 0, sizeof(mcc_host_list));
+	csmemset(mcc_host_browsers, 0, sizeof(mcc_host_browsers));
 	csmemset(&yelo_solo_list, 0, sizeof(yelo_solo_list));
 	csmemset(yelo_solo_browsers, 0, sizeof(yelo_solo_browsers));
 	csmemset(&yelo_host_list, 0, sizeof(yelo_host_list));
@@ -4262,6 +4266,8 @@ void spv3_menu_reset_for_mode_switch(void)
 		struct game_variant stage_variant;
 		char stage_map[128];
 
+		if (spv3_coop_is_spv3_map(main_get_map_name()))
+			main_set_map_name("levels\\a10\\a10");
 		if (spv3_coop_is_spv3_map(main_get_multiplayer_map_name()))
 			main_set_multiplayer_map_name("levels\\test\\carousel\\carousel");
 		stage_map[0] = '\0';
@@ -4782,7 +4788,8 @@ static boolean mcc_host_back(struct widget_instance *widget, boolean *widget_del
 {
 	struct widget_instance *list = named(widget, "mp_map_select_list_2", 0);
 
-	if (list && (map_kind_mcc(map_list.kind) || map_kind_yelo(map_list.kind)))
+	if (list && (map_kind_mcc(map_list.kind) || map_kind_yelo(map_list.kind) ||
+		map_list.step == MAP_STEP_DIFFICULTIES))
 		return map_list_back(list, widget_deleted);
 	ui_play_audio_feedback_sound(SOUND_BACK);
 	ui_widget_port_go_back(widget);
@@ -5114,6 +5121,8 @@ static boolean gametype_list_initialize(struct widget_instance *list)
 
 	multiplayer.gametype_count = ui_widget_port_gametypes(multiplayer.gametypes, MAXIMUM_GAMETYPES, &last);
 	gametype_bank_read(multiplayer.gametype_count ? gametype_bank(multiplayer.gametypes[last]) : GAMETYPE_BANK_STANDARD);
+	if (spv3_mode_active() && multiplayer.bank_count == 0)
+		gametype_bank_read(GAMETYPE_BANK_CUSTOM);
 	if (spv3_mode_active() && multiplayer.bank_count == 0)
 		gametype_bank_read(GAMETYPE_BANK_STANDARD);
 	for (index = 0; index < multiplayer.bank_count; index++)
@@ -10625,8 +10634,12 @@ static boolean lp_setup_delete_xbox(void)
 static boolean lp_setup_back(struct widget_instance *widget, boolean *widget_deleted)
 {
 	struct spv3_extract_progress p;
+	struct platform_xiso_progress xp;
 
 	lp_setup_ui.confirm_delete = 0;
+	platform_extract_xbox_iso_poll(&xp);
+	if (xp.state == 1)
+		return TRUE;
 	spv3_extract_poll(&p);
 	if (p.state == SPV3_EXTRACT_RUNNING)
 	{

@@ -411,6 +411,7 @@ symbols in this file:
 #include "custom_edition_maps.h" /* port: main_script_map_name, a Custom Edition campaign's maps */
 #include "view_fov.h" /* port: display.fov, before the projection and culling */
 #include "launchpad_mode.h" /* port: port/linux/game/launchpad_mode.c */
+#include "spv3_coop.h" /* port: port/linux/game/spv3_coop.c */
 #include "draw_distance.h" /* port: port/linux/game/draw_distance.c */
 
 #if defined(HALO_WINDOWS) || defined(HALO_ANDROID) || defined(__linux__)
@@ -2446,7 +2447,10 @@ static void main_lost_map_private(
 		if (game_connection() != _game_connection_network_server)
 			game_state_revert();
 		else if ((players_are_all_dead() && !network_coop_wipe_reverts()) || !main_coop_host_revert())
+		{
+			spv3_coop_on_revert_or_wipe();
 			players_respawn_at_checkpoint();
+		}
 	}
 	return;
 }

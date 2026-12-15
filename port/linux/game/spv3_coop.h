@@ -19,6 +19,7 @@ long spv3_coop_firefight_lives(void);
 
 void spv3_coop_initialize_for_new_map(void);
 void spv3_coop_dispose_from_old_map(void);
+void spv3_coop_on_revert_or_wipe(void);
 void spv3_coop_post_hs_tick(void);
 void spv3_coop_hud_draw(short local_player_index);
 

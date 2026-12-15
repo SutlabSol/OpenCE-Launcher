@@ -22,6 +22,7 @@ for OpenCE.
 #include <string.h>
 
 extern struct data_array *cached_object_render_states;
+extern boolean tag_index_is_group(long tag_index, long group_tag);
 
 /* ---------- constants */
 
@@ -169,6 +170,26 @@ void opensauce_bsp_sets_dispose(
 		os_bsp_modifiers[i].active_lightmap_set_index = NONE;
 		os_bsp_modifiers[i].active_lightmap_tag_index = NONE;
 		os_bsp_modifiers[i].active_sky_set_index = NONE;
+	}
+}
+
+void opensauce_bsp_sets_reset_runtime(
+	void)
+{
+	short cur_bsp = global_structure_bsp_index_get();
+	long i;
+
+	for (i = 0; i < OS_MAX_BSPS; i++)
+	{
+		struct os_bsp_modifier_state *state = &os_bsp_modifiers[i];
+
+		if (!state->present)
+			continue;
+		state->active_lightmap_set_index = NONE;
+		state->active_sky_set_index = NONE;
+		state->active_lightmap_tag_index = NONE;
+		if (i == cur_bsp && state->original_lightmap_saved && global_structure_bsp_get() != NULL)
+			os_bsp_apply_lightmap_tag(state->original_lightmap_index);
 	}
 }
 
@@ -321,6 +342,8 @@ void opensauce_bsp_sets_apply_bsp(
 	if (bsp_index < 0 || bsp_index >= OS_MAX_BSPS)
 		return;
 	state = &os_bsp_modifiers[bsp_index];
+	if (!state->present)
+		return;
 	bsp = global_structure_bsp_get();
 	if (!bsp)
 		return;
@@ -433,7 +456,8 @@ long opensauce_bsp_sets_sky_override(
 	sset = &state->sky_sets[state->active_sky_set_index];
 	for (i = 0; i < sset->entry_count; i++)
 	{
-		if (sset->entries[i].sky_index == sky_index && sset->entries[i].sky_tag_index != NONE)
+		if (sset->entries[i].sky_index == sky_index &&
+			tag_index_is_group(sset->entries[i].sky_tag_index, OS_TAG_GROUP_SKY))
 			return sset->entries[i].sky_tag_index;
 	}
 	return NONE;

@@ -3752,7 +3752,7 @@ void menu_tags_loaded(
 	boolean locale;
 
 	boolean game_map = strcmp(map_name, "ui") != 0;
-	boolean spv3_ui = !game_map && launchpad_spv3_full_ui_active();
+	boolean spv3_ui = !game_map && launchpad_spv3_full_ui_active() && custom_edition_cache_spv3_loaded();
 	boolean campaign = game_map && full_screen_campaign_map();
 	boolean coop = game_map && network_coop_campaign_map();
 	boolean pc_menus = menu_switch_pc_for_map(!game_map);

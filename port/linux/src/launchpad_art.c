@@ -960,7 +960,7 @@ static unsigned char *lp_extract_cache_bitmap(const char *map_path, const char *
 			{
 				if (fseek(f, (long)po, SEEK_SET) == 0 && fread(raw, 1, ps, f) == ps)
 				{
-					result = lp_decode_bitmap(raw, ps, w, h, (int)fmt, 0);
+					result = lp_decode_bitmap(raw, ps, w, h, (int)fmt, (flags & 8) != 0);
 					if (result)
 					{
 						*out_w = w;
@@ -2602,8 +2602,8 @@ static unsigned char *lp_render_spv3_preview_card_rgba(
 	if (!canvas)
 		return NULL;
 	lp_ensure_fonts();
-	lp_ensure_title_sources(LP_CARD_SPV3, data_root);
 	lp_ensure_spv3_ui_cache(data_root);
+	lp_ensure_title_sources(LP_CARD_SPV3, data_root);
 	bg = (use_chamfer && lp_spv3_ui.missions_f0.pixels) ?
 		&lp_spv3_ui.missions_f0 : &lp_bg_cache[LP_CARD_SPV3];
 	logo = &lp_logo_cache[LP_CARD_SPV3];

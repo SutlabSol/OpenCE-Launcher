@@ -73,6 +73,7 @@ index and tag, since the map placed them at the same index everywhere.
 /* ---------- headers */
 
 #include "cseries.h"
+#include "spv3_coop.h"
 #include "mcc_object_names.h"
 #include "cseries/errors.h"
 #include "cache/cache_files.h"
@@ -2928,7 +2929,8 @@ void network_coop_note_title(
 
 	/* port: SPV3 BR firing mode HUD hints (br_1_shot / br_3_shot / sbr_*) are per-player
 	and must not be broadcast to remote co-op players */
-	if (scenario && VALID_INDEX(title_index, scenario->cutscene_chapter_titles.count))
+	if (spv3_coop_is_spv3_map(NULL) &&
+		scenario && VALID_INDEX(title_index, scenario->cutscene_chapter_titles.count))
 	{
 		byte const *title_bytes = (byte const *)tag_block_get_element_with_size(
 			&scenario->cutscene_chapter_titles, title_index, 0x60);
@@ -3486,6 +3488,7 @@ void network_coop_reverted(
 	/* (the dropships' riders kept are of the game state reverted from) */
 	coop_enemies_reset();
 	network_distributed_reverted();
+	spv3_coop_on_revert_or_wipe();
 	error(_error_silent, "co-op: reverted %ld ticks, clock kept at %ld", ticks, now);
 	event_new(_coop_event_reverted);
 }

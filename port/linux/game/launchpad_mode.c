@@ -86,11 +86,12 @@ boolean launchpad_spv3_full_ui_active(void)
 
 int launchpad_is_spv3_theme_active(void)
 {
-	if (launchpad_spv3_full_ui_active())
-		return 1;
-	if (main_menu_is_active())
+	launchpad_mode_initialize();
+	if (lp_at_screen)
 		return 0;
-	return spv3_coop_is_spv3_map(NULL) ? 1 : 0;
+	if (main_menu_is_active() && lp_active != _launchpad_title_spv3)
+		return 0;
+	return cache_subengine_is_spv3() ? 1 : 0;
 }
 
 enum launchpad_title launchpad_active_title(void)

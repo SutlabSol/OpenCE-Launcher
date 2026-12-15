@@ -20,17 +20,22 @@ enum resource_map_type
 	NUMBER_OF_RESOURCE_MAP_TYPES
 };
 
-static int test_full_ui = 0;
-static int test_main_menu = 0;
-static int test_spv3_map = 0;
-
-static boolean launchpad_spv3_full_ui_active(void) { return test_full_ui ? TRUE : FALSE; }
-static boolean main_menu_is_active(void) { return test_main_menu ? TRUE : FALSE; }
-static boolean spv3_coop_is_spv3_map(char const *map_name)
+enum launchpad_title
 {
-	(void)map_name;
-	return test_spv3_map ? TRUE : FALSE;
-}
+	_launchpad_title_none = 0,
+	_launchpad_title_xbox = 1,
+	_launchpad_title_opence = 2,
+	_launchpad_title_spv3 = 3
+};
+
+static boolean lp_at_screen = FALSE;
+static enum launchpad_title lp_active = _launchpad_title_opence;
+static int test_main_menu = 0;
+static int test_subengine_spv3 = 0;
+
+static void launchpad_mode_initialize(void) {}
+static boolean main_menu_is_active(void) { return test_main_menu ? TRUE : FALSE; }
+static boolean cache_subengine_is_spv3(void) { return test_subengine_spv3 ? TRUE : FALSE; }
 
 static int test_ce_install = 0;
 static char const *test_existing_files[8];
@@ -72,26 +77,50 @@ int main(int argc, char **argv)
 
 	CASE("spv3-theme-menu-isolation")
 	{
-		/* Even when a stale network game points at spv34\..., OpenCE/Xbox/Launchpad
-		   menus must NEVER activate the SPV3 theme. */
-		test_full_ui = 0;
+		/* Even when an SPV3 sub-engine was previously active or during ui.map load,
+		   OpenCE/Xbox/Launchpad menus and non-SPV3 maps must NEVER activate the SPV3 theme. */
+		lp_at_screen = FALSE;
+		lp_active = _launchpad_title_opence;
 		test_main_menu = 1;
-		test_spv3_map = 1;
-		CHECK(launchpad_is_spv3_theme_active() == 0, "main menu stays non-SPV3 when stale SPV3 map present");
+		test_subengine_spv3 = 1;
+		CHECK(launchpad_is_spv3_theme_active() == 0, "main menu stays non-SPV3 when stale SPV3 subengine active");
 
-		test_full_ui = 1;
+		lp_at_screen = TRUE;
+		lp_active = _launchpad_title_spv3;
 		test_main_menu = 1;
-		test_spv3_map = 0;
+		test_subengine_spv3 = 1;
+		CHECK(launchpad_is_spv3_theme_active() == 0, "Launchpad screen stays non-SPV3");
+
+		/* During main_load_ui_scenario(), main_menu_is_active() is still FALSE while loading OpenCE ui.map. */
+		lp_at_screen = FALSE;
+		lp_active = _launchpad_title_opence;
+		test_main_menu = 0;
+		test_subengine_spv3 = 0;
+		CHECK(launchpad_is_spv3_theme_active() == 0, "OpenCE ui.map load does not inherit SPV3 theme");
+
+		lp_at_screen = FALSE;
+		lp_active = _launchpad_title_spv3;
+		test_main_menu = 1;
+		test_subengine_spv3 = 1;
 		CHECK(launchpad_is_spv3_theme_active() == 1, "SPV3 full UI keeps SPV3 theme active");
 
-		test_full_ui = 0;
+		/* In SPV3 title mode, loading a generic .yelo / CE / Xbox map must NOT activate SPV3 theme. */
+		lp_at_screen = FALSE;
+		lp_active = _launchpad_title_spv3;
 		test_main_menu = 0;
-		test_spv3_map = 1;
+		test_subengine_spv3 = 0;
+		CHECK(launchpad_is_spv3_theme_active() == 0, "SPV3 mode on non-SPV3 map does not activate SPV3 theme");
+
+		lp_at_screen = FALSE;
+		lp_active = _launchpad_title_spv3;
+		test_main_menu = 0;
+		test_subengine_spv3 = 1;
 		CHECK(launchpad_is_spv3_theme_active() == 1, "in-game SPV3 map activates SPV3 theme");
 
-		test_full_ui = 0;
+		lp_at_screen = FALSE;
+		lp_active = _launchpad_title_opence;
 		test_main_menu = 0;
-		test_spv3_map = 0;
+		test_subengine_spv3 = 0;
 		CHECK(launchpad_is_spv3_theme_active() == 0, "in-game non-SPV3 map does not activate SPV3 theme");
 	}
 

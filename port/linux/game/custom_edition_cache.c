@@ -377,32 +377,34 @@ static boolean custom_edition_map_named(
 	{
 		for (folder = 0; folder < NUMBER_OF_MAPS_FOLDERS; folder++)
 		{
-			if (maps_folder_has(maps_folder(folder), name, MAP_FILE_EXTENSION, path))
-			{
+			char const *dir = maps_folder(folder);
+			if (!_stricmp(dir, SPV3_MAP_DIRECTORY))
+				continue;
+			if (maps_folder_has(dir, name, MAP_FILE_EXTENSION, path))
 				return TRUE;
-			}
 		}
 	}
-	if (maps_folder_hashed_name(name, hashed) && maps_folder_has(maps_folder(0), hashed, MAP_FILE_EXTENSION, path))
+	if (!preferred_dir || !_stricmp(preferred_dir, CUSTOM_EDITION_MAP_DIRECTORY))
 	{
-		return TRUE;
-	}
-	/* (a level name of a build of before, the map named for its hash: the
-	map given its name back, if the hash is still its) */
-	if (map_share_name_hashed(name) && strlen(name) < MAP_PATH_SIZE)
-	{
-		char base[MAP_PATH_SIZE];
-		char digits[MAP_SHARE_NAME_DIGITS + 1];
-		byte hash[MAP_SHARE_HASH_BYTES];
-		short length = map_share_name_base_length(name);
-
-		memcpy(base, name, (size_t)length);
-		base[length] = 0;
-		if (maps_folder_has(maps_folder(0), base, MAP_FILE_EXTENSION, path) && map_share_map_hash(path, hash))
+		if (maps_folder_hashed_name(name, hashed) && maps_folder_has(maps_folder(0), hashed, MAP_FILE_EXTENSION, path))
+			return TRUE;
+		/* (a level name of a build of before, the map named for its hash: the
+		map given its name back, if the hash is still its) */
+		if (map_share_name_hashed(name) && strlen(name) < MAP_PATH_SIZE)
 		{
-			map_share_hash_digits(hash, digits);
-			if (!strcmp(name + length + 1, digits))
-				return TRUE;
+			char base[MAP_PATH_SIZE];
+			char digits[MAP_SHARE_NAME_DIGITS + 1];
+			byte hash[MAP_SHARE_HASH_BYTES];
+			short length = map_share_name_base_length(name);
+
+			memcpy(base, name, (size_t)length);
+			base[length] = 0;
+			if (maps_folder_has(maps_folder(0), base, MAP_FILE_EXTENSION, path) && map_share_map_hash(path, hash))
+			{
+				map_share_hash_digits(hash, digits);
+				if (!strcmp(name + length + 1, digits))
+					return TRUE;
+			}
 		}
 	}
 
@@ -526,9 +528,9 @@ static boolean custom_edition_resource_map_path_for_map_mod(
 		maps_folder_has(SPV3_MAP_DIRECTORY, name, MAP_FILE_EXTENSION, path))
 		return TRUE;
 	if (custom_edition_parent_dir(map_path, map_dir))
-		sprintf(path, "%s%s%s", map_dir, name, MAP_FILE_EXTENSION);
+		snprintf(path, MAP_PATH_SIZE, "%s%s%s", map_dir, name, MAP_FILE_EXTENSION);
 	else
-		sprintf(path, "%s%s%s", maps_folder(0), name, MAP_FILE_EXTENSION);
+		snprintf(path, MAP_PATH_SIZE, "%s%s%s", maps_folder(0), name, MAP_FILE_EXTENSION);
 
 	return FALSE;
 }
@@ -1171,21 +1173,31 @@ boolean custom_edition_map_find_version(
 	boolean found = FALSE;
 	short folder;
 
-	if (preferred_dir &&
-		maps_folder_has(preferred_dir, name, MAP_FILE_EXTENSION, path) &&
-		map_share_map_version(path, &found_version) && found_version == version)
+	if (preferred_dir)
 	{
-		return TRUE;
-	}
-
-	for (folder = 0; folder < NUMBER_OF_MAPS_FOLDERS; folder++)
-	{
-		if (maps_folder_has(maps_folder(folder), name, MAP_FILE_EXTENSION, path) &&
+		if (maps_folder_has(preferred_dir, name, MAP_FILE_EXTENSION, path) &&
 			map_share_map_version(path, &found_version) && found_version == version)
-		{
 			return TRUE;
+		if (!_stricmp(preferred_dir, CUSTOM_EDITION_MAP_DIRECTORY) &&
+			maps_folder_has(CUSTOM_EDITION_INSTALL_MAP_DIRECTORY, name, MAP_FILE_EXTENSION, path) &&
+			map_share_map_version(path, &found_version) && found_version == version)
+			return TRUE;
+	}
+	else
+	{
+		for (folder = 0; folder < NUMBER_OF_MAPS_FOLDERS; folder++)
+		{
+			char const *dir = maps_folder(folder);
+			if (!_stricmp(dir, SPV3_MAP_DIRECTORY))
+				continue;
+			if (maps_folder_has(dir, name, MAP_FILE_EXTENSION, path) &&
+				map_share_map_version(path, &found_version) && found_version == version)
+			{
+				return TRUE;
+			}
 		}
 	}
+	if (!preferred_dir || _stricmp(preferred_dir, SPV3_MAP_DIRECTORY) != 0)
 	/* (custom_maps / yelo_maps other versions of the name: the one whose name ends in
 	the version's digits, if its hash is that) */
 	{

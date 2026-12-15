@@ -92,6 +92,9 @@ void opensauce_map_on_load(
 void opensauce_map_dispose(
 	void);
 
+void opensauce_map_reset_for_restart(
+	void);
+
 void opensauce_hs_tick(
 	void);
 

@@ -171,7 +171,8 @@ static void spv3_enum_cb(const char *filename, void *context)
 		return;
 	}
 	len = strlen(filename);
-	if (len <= 5 || _stricmp(filename + len - 5, ".yelo") != 0 || len - 5 >= sizeof(stem))
+	if (len <= 5 || _stricmp(filename + len - 5, ".yelo") != 0 || len - 5 >= sizeof(stem) ||
+		(sizeof(SPV3_LEVEL_NAME_PREFIX) - 1) + (len - 5) > CUSTOM_EDITION_MAXIMUM_LEVEL_NAME_LENGTH)
 		return;
 	memcpy(stem, filename, len - 5);
 	stem[len - 5] = 0;

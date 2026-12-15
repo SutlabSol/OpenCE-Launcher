@@ -44,6 +44,7 @@ SPV3 Campaign Co-op & Firefight Co-op runtime support:
 #include "text/unicode.h"
 #include "units/units.h"
 
+#include "cache_subengine.h"
 #include "custom_edition_cache.h"
 #include "network_coop.h"
 #include "network_distributed.h"
@@ -165,8 +166,10 @@ static char const *spv3_bare_level_name(char const *map_name)
 
 static char const *spv3_effective_map_name(char const *map_name)
 {
-	if (map_name && map_name[0])
-		return map_name;
+	if (map_name != NULL)
+		return map_name[0] ? map_name : NULL;
+	if (main_menu_is_active())
+		return NULL;
 	if (game_connection() != _game_connection_local)
 	{
 		struct network_game *game = network_game_get_game();
@@ -175,10 +178,16 @@ static char const *spv3_effective_map_name(char const *map_name)
 		map_name = main_get_multiplayer_map_name();
 		if (map_name && map_name[0])
 			return map_name;
+		return NULL;
 	}
+	if (!cache_subengine_is_spv3())
+		return NULL;
 	map_name = main_get_map_name();
-	if (map_name && map_name[0])
+	if (map_name && map_name[0] &&
+		_stricmp(spv3_bare_level_name(map_name), "ui") != 0)
+	{
 		return map_name;
+	}
 	return NULL;
 }
 
@@ -255,6 +264,7 @@ static struct
 	word score_deaths[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 	boolean scores_dirty;
 	byte player_loadout[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	byte player_loadout_seq[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 	long player_equipped_unit[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 	long last_firefight_player_unit;
 	short flood_device_group;
@@ -678,6 +688,27 @@ void spv3_coop_initialize_for_new_map(void)
 void spv3_coop_dispose_from_old_map(void)
 {
 	memset(&spv3_coop, 0, sizeof(spv3_coop));
+}
+
+void spv3_coop_on_revert_or_wipe(void)
+{
+	short i;
+
+	if (!spv3_coop.active)
+		return;
+	spv3_coop.firefight_lives = spv3_coop.firefight_max_lives;
+	spv3_coop.wipe_triggered = FALSE;
+	spv3_coop.wipe_grace_ticks = SPV3_WIPE_GRACE_TICKS;
+	spv3_coop.reset_control_index = NONE;
+	spv3_coop.last_sync_tick = NONE;
+	spv3_coop.scores_dirty = TRUE;
+	for (i = 0; i < SPV3_DAMAGE_TRACKER_SLOTS; i++)
+	{
+		long j;
+		spv3_coop.dmg[i].victim_object_index = NONE;
+		for (j = 0; j < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; j++)
+			spv3_coop.dmg[i].last_tick[j] = NONE;
+	}
 }
 
 static long spv3_find_damage_slot(long victim_object_index, boolean create)
@@ -1647,6 +1678,8 @@ void spv3_coop_host_tick(void)
 	short lm_idx;
 	short sky_idx;
 	boolean dirty;
+	short max_chunks = 1;
+	short chunk;
 
 	if (!spv3_coop.active || game_connection() != _game_connection_network_server || !network_coop_active())
 		return;
@@ -1667,6 +1700,25 @@ void spv3_coop_host_tick(void)
 	if (!dirty)
 		return;
 
+	if (player_data)
+	{
+		struct data_iterator iterator;
+		struct player_datum const *player;
+		data_iterator_new(&iterator, player_data);
+		while ((player = (struct player_datum const *)data_iterator_next(&iterator)) != NULL)
+		{
+			long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index);
+			if (!player->quit_out_of_game && VALID_INDEX(slot, HALO_PORT_MAXIMUM_NETWORK_PLAYERS))
+			{
+				short needed = (short)((slot / SPV3_COOP_MAX_PLAYERS) + 1);
+				if (needed > max_chunks)
+					max_chunks = needed;
+			}
+		}
+		if (max_chunks > (short)(HALO_PORT_MAXIMUM_NETWORK_PLAYERS / SPV3_COOP_MAX_PLAYERS))
+			max_chunks = (short)(HALO_PORT_MAXIMUM_NETWORK_PLAYERS / SPV3_COOP_MAX_PLAYERS);
+	}
+
 	spv3_coop.scores_dirty = FALSE;
 	spv3_coop.last_sync_tick = now;
 	spv3_coop.last_sent_bsp = bsp_idx;
@@ -1678,28 +1730,34 @@ void spv3_coop_host_tick(void)
 	csmemcpy(spv3_coop.last_sent_flashlight_on, spv3_coop.flashlight_on, sizeof(spv3_coop.last_sent_flashlight_on));
 	csmemcpy(spv3_coop.last_sent_ability_active, spv3_coop.ability_active, sizeof(spv3_coop.last_sent_ability_active));
 
-	csmemset(&message, 0, sizeof(message));
-	message.state.version = SPV3_COOP_SYNC_VERSION;
-	message.state.is_firefight = spv3_coop.is_firefight ? 1 : 0;
-	message.state.firefight_wipe = spv3_coop.wipe_triggered ? 1 : 0;
-	message.state.firefight_lives = spv3_coop.firefight_max_lives > 0 ?
-		(short)PIN(spv3_coop.firefight_lives, 0, 32767) : -1;
-	message.state.firefight_max_lives = (short)PIN(spv3_coop.firefight_max_lives, 0, 32767);
-	message.state.bsp_index = bsp_idx;
-	message.state.bsp_lightmap_index = lm_idx;
-	message.state.bsp_sky_set_index = sky_idx;
-	message.state.loadout_ui_seq = spv3_coop.loadout_ui_seq;
-	message.state.host_loadout = spv3_coop.host_loadout;
-	message.state.gravity = global_gravity;
-	csmemcpy(message.state.ability_mask, spv3_coop.ability_mask, sizeof(message.state.ability_mask));
-	csmemcpy(message.state.ability_active, spv3_coop.ability_active, sizeof(message.state.ability_active));
-	csmemcpy(message.state.br_mode, spv3_coop.br_mode, sizeof(message.state.br_mode));
-	csmemcpy(message.state.armor_perm, spv3_coop.armor_perm, sizeof(message.state.armor_perm));
-	csmemcpy(message.state.flashlight_on, spv3_coop.flashlight_on, sizeof(message.state.flashlight_on));
-	csmemcpy(message.state.score_kills, spv3_coop.score_kills, sizeof(message.state.score_kills));
-	csmemcpy(message.state.score_assists, spv3_coop.score_assists, sizeof(message.state.score_assists));
-	csmemcpy(message.state.score_deaths, spv3_coop.score_deaths, sizeof(message.state.score_deaths));
-	distributed_send(&message, _distributed_message_spv3_coop, 1, sizeof(message), _distributed_to_clients);
+	for (chunk = 0; chunk < max_chunks; chunk++)
+	{
+		short base = (short)(chunk * SPV3_COOP_MAX_PLAYERS);
+
+		csmemset(&message, 0, sizeof(message));
+		message.state.version = SPV3_COOP_SYNC_VERSION;
+		message.state.is_firefight = spv3_coop.is_firefight ? 1 : 0;
+		message.state.firefight_wipe = spv3_coop.wipe_triggered ? 1 : 0;
+		message.state.flags = (byte)(chunk & 0x07);
+		message.state.firefight_lives = spv3_coop.firefight_max_lives > 0 ?
+			(short)PIN(spv3_coop.firefight_lives, 0, 32767) : -1;
+		message.state.firefight_max_lives = (short)PIN(spv3_coop.firefight_max_lives, 0, 32767);
+		message.state.bsp_index = bsp_idx;
+		message.state.bsp_lightmap_index = lm_idx;
+		message.state.bsp_sky_set_index = sky_idx;
+		message.state.loadout_ui_seq = spv3_coop.loadout_ui_seq;
+		message.state.host_loadout = spv3_coop.host_loadout;
+		message.state.gravity = global_gravity;
+		csmemcpy(message.state.ability_mask, &spv3_coop.ability_mask[base], sizeof(message.state.ability_mask));
+		csmemcpy(message.state.ability_active, &spv3_coop.ability_active[base], sizeof(message.state.ability_active));
+		csmemcpy(message.state.br_mode, &spv3_coop.br_mode[base], sizeof(message.state.br_mode));
+		csmemcpy(message.state.armor_perm, &spv3_coop.armor_perm[base], sizeof(message.state.armor_perm));
+		csmemcpy(message.state.flashlight_on, &spv3_coop.flashlight_on[base], sizeof(message.state.flashlight_on));
+		csmemcpy(message.state.score_kills, &spv3_coop.score_kills[base], sizeof(message.state.score_kills));
+		csmemcpy(message.state.score_assists, &spv3_coop.score_assists[base], sizeof(message.state.score_assists));
+		csmemcpy(message.state.score_deaths, &spv3_coop.score_deaths[base], sizeof(message.state.score_deaths));
+		distributed_send(&message, _distributed_message_spv3_coop, 1, sizeof(message), _distributed_to_clients);
+	}
 }
 
 word spv3_coop_entry_size(void)
@@ -1710,11 +1768,16 @@ word spv3_coop_entry_size(void)
 void spv3_coop_handle_message(void const *entries, short count)
 {
 	struct distributed_spv3_coop_state state;
+	short base;
 
-	if (!spv3_coop.active || !entries || count < 1 || game_connection() != _game_connection_network_client)
+	if (!spv3_coop.active || !entries || count < 1 ||
+		game_connection() != _game_connection_network_client || !network_coop_active())
 		return;
 	csmemcpy(&state, entries, sizeof(state));
 	if (state.version != SPV3_COOP_SYNC_VERSION)
+		return;
+	base = (short)((state.flags & 0x07) * SPV3_COOP_MAX_PLAYERS);
+	if (base < 0 || base + SPV3_COOP_MAX_PLAYERS > HALO_PORT_MAXIMUM_NETWORK_PLAYERS)
 		return;
 
 	spv3_coop.is_firefight = state.is_firefight != 0;
@@ -1736,14 +1799,14 @@ void spv3_coop_handle_message(void const *entries, short count)
 		opensauce_open_scripted_ui_widget("loadout_f");
 	}
 
-	csmemcpy(spv3_coop.ability_mask, state.ability_mask, sizeof(state.ability_mask));
-	csmemcpy(spv3_coop.ability_active, state.ability_active, sizeof(state.ability_active));
-	csmemcpy(spv3_coop.br_mode, state.br_mode, sizeof(state.br_mode));
-	csmemcpy(spv3_coop.armor_perm, state.armor_perm, sizeof(state.armor_perm));
-	csmemcpy(spv3_coop.flashlight_on, state.flashlight_on, sizeof(state.flashlight_on));
-	csmemcpy(spv3_coop.score_kills, state.score_kills, sizeof(state.score_kills));
-	csmemcpy(spv3_coop.score_assists, state.score_assists, sizeof(state.score_assists));
-	csmemcpy(spv3_coop.score_deaths, state.score_deaths, sizeof(state.score_deaths));
+	csmemcpy(&spv3_coop.ability_mask[base], state.ability_mask, sizeof(state.ability_mask));
+	csmemcpy(&spv3_coop.ability_active[base], state.ability_active, sizeof(state.ability_active));
+	csmemcpy(&spv3_coop.br_mode[base], state.br_mode, sizeof(state.br_mode));
+	csmemcpy(&spv3_coop.armor_perm[base], state.armor_perm, sizeof(state.armor_perm));
+	csmemcpy(&spv3_coop.flashlight_on[base], state.flashlight_on, sizeof(state.flashlight_on));
+	csmemcpy(&spv3_coop.score_kills[base], state.score_kills, sizeof(state.score_kills));
+	csmemcpy(&spv3_coop.score_assists[base], state.score_assists, sizeof(state.score_assists));
+	csmemcpy(&spv3_coop.score_deaths[base], state.score_deaths, sizeof(state.score_deaths));
 }
 
 word spv3_coop_request_entry_size(void)
@@ -1787,11 +1850,13 @@ void spv3_coop_handle_request(long machine_index, void const *entries, short cou
 	{
 		if (!spv3_coop.is_firefight || req.param < 1 || req.param > 5)
 			return;
-		if (spv3_coop.player_loadout[req.player_slot] != req.param)
+		spv3_coop.player_loadout[req.player_slot] = req.param;
+		if (spv3_coop.loadout_ui_seq != 0 &&
+			spv3_coop.player_loadout_seq[req.player_slot] != spv3_coop.loadout_ui_seq &&
+			player && player->unit_index != NONE)
 		{
-			spv3_coop.player_loadout[req.player_slot] = req.param;
-			if (player && player->unit_index != NONE)
-				spv3_equip_player_loadout(matched_player, req.param);
+			spv3_coop.player_loadout_seq[req.player_slot] = spv3_coop.loadout_ui_seq;
+			spv3_equip_player_loadout(matched_player, req.param);
 		}
 	}
 	else if (req.kind == SPV3_REQ_TOGGLE_BR)

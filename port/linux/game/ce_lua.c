@@ -54,6 +54,7 @@ LLONG_MAX and selects 64-bit long long for lua_Integer; match that ABI. */
 #include "objects/objects.h"
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
+#include "cache_subengine.h"
 #include "opensauce_hs.h"
 
 #include "../src/port_config.h"
@@ -2818,7 +2819,9 @@ void ce_lua_on_map_load(char const *scenario_name)
 		roots[root_count] = root_bufs[root_count];
 		root_count++;
 	}
-	if (scenario_name && lua_strnicmp(scenario_name, "spv34\\", 6) == 0)
+	if (cache_subengine_is_spv3() ||
+		(scenario_name && (lua_strnicmp(scenario_name, "spv34\\", 6) == 0 ||
+			lua_strnicmp(scenario_name, "spv34/", 6) == 0)))
 	{
 		char const *spv34 = config_string("paths.spv34");
 		if (spv34 && spv34[0])

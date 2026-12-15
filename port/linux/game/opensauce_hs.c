@@ -94,6 +94,7 @@ enum opensauce_pp_kind
 	_opensauce_pp_kind_vignette,
 };
 
+extern boolean tag_index_is_group(long tag_index, long group_tag);
 extern int config_boolean(char const *name);
 extern long config_integer(char const *name);
 extern double config_real(char const *name);
@@ -216,8 +217,8 @@ static long opensauce_last_custom_flags = 0;
 long opensauce_speed_hack_log_level = 0;
 long opensauce_vehicle_incremental_rate = 0;
 long opensauce_biped_incremental_rate = 0;
-/* SPV3 uses projectile_incremental_rate=15 for Chief's default _spv3 armor permutation (0 = _h1). */
-long opensauce_projectile_incremental_rate = 15;
+/* SPV3 sets projectile_incremental_rate=15 on SPV3 map load in opensauce_map_on_load(). */
+long opensauce_projectile_incremental_rate = 0;
 long opensauce_oddball_baseline_rate = 0;
 long opensauce_local_player_update_rate = 0;
 long opensauce_local_player_log_level = 0;
@@ -574,8 +575,7 @@ static long opensauce_spv3_skulls_pack(
 static void opensauce_sync_initc_globals(
 	void)
 {
-	boolean spv3_active = cache_subengine_is_spv3() ||
-		launchpad_is_spv3_theme_active();
+	boolean spv3_active = cache_subengine_is_spv3();
 
 	if (!opensauce_map_is_active || !spv3_active || main_menu_is_active())
 		return;
@@ -696,7 +696,7 @@ void opensauce_hs_sync_spv3_config(
 	f1_bits |= 1UL << (22 + (int)PIN(opensauce_spv3_cfg.colorblind_mode, 0L, 3L));
 	opensauce_sync_initc_globals();
 	if (opensauce_map_is_active &&
-		(cache_subengine_is_spv3() || launchpad_is_spv3_theme_active()) &&
+		cache_subengine_is_spv3() &&
 		!main_menu_is_active())
 	{
 		rasterizer_debug_options.f[1] = (real)f1_bits;
@@ -743,6 +743,56 @@ static void opensauce_reset_runtime_state(
 		for (vi = 0; vi < OPENSAUCE_VISOR_LAYER_COUNT; vi++)
 			opensauce_visor_bitmap_tags[vi] = NONE;
 	}
+	opensauce_last_skulls_mask = 0;
+	opensauce_last_custom_flags = 0;
+	opensauce_speed_hack_log_level = 0;
+	opensauce_vehicle_incremental_rate = 0;
+	opensauce_biped_incremental_rate = 0;
+	opensauce_projectile_incremental_rate = 0;
+	opensauce_oddball_baseline_rate = 0;
+	opensauce_local_player_update_rate = 0;
+	opensauce_local_player_log_level = 0;
+	opensauce_net_bandwidth = 0;
+	opensauce_cl_remote_player_action_queue_limit = 0;
+	opensauce_cl_remote_player_action_queue_tick_limit = 0;
+	opensauce_leaf_to_leaf_latency = FALSE;
+	opensauce_transport_dumping = FALSE;
+	opensauce_log_server_player_update_history = FALSE;
+	opensauce_use_new_vehicle_update_scheme = FALSE;
+	opensauce_use_super_remote_players_action_update = FALSE;
+	opensauce_developer_mode = 0;
+	opensauce_multiplayer_hit_sound_volume = 0.0f;
+	opensauce_multiplayer_draw_teammates_names = FALSE;
+	opensauce_error_suppress_all = FALSE;
+	opensauce_rasterizer_effects_level = 4;
+	opensauce_hud_filter = FALSE;
+	global_gravity = OPENSAUCE_DEFAULT_GRAVITY;
+}
+
+void opensauce_map_reset_for_restart(
+	void)
+{
+	long i;
+
+	opensauce_transforms_reset_runtime();
+	opensauce_bsp_sets_reset_runtime();
+	for (i = 0; i < OPENSAUCE_MAX_PP_EFFECTS; i++)
+	{
+		opensauce_pp_effects[i].active = FALSE;
+		opensauce_pp_effects[i].fade = 0.0f;
+		opensauce_pp_effects[i].fade_start = 0.0f;
+		opensauce_pp_effects[i].fade_target = 0.0f;
+		opensauce_pp_effects[i].fade_duration = 0.0f;
+		opensauce_pp_effects[i].fade_elapsed = 0.0f;
+	}
+	memset(opensauce_runtime_vectors, 0, sizeof(opensauce_runtime_vectors));
+	memset(opensauce_lua_pp_overrides, 0, sizeof(opensauce_lua_pp_overrides));
+	opensauce_aa_icon_index = 0L;
+	opensauce_hud_walk = 0.0f;
+	opensauce_ctn_time = 0.0f;
+	opensauce_pp_motion_blur_enabled = FALSE;
+	opensauce_pp_motion_blur_amount = 0.0f;
+	opensauce_pp_bloom_exposure = 1.0f;
 	global_gravity = OPENSAUCE_DEFAULT_GRAVITY;
 }
 
@@ -1069,8 +1119,7 @@ void opensauce_hs_get_postprocess_config(
 	struct opensauce_spv3_postprocess_config *out)
 {
 	long i;
-	boolean spv3_active = cache_subengine_is_spv3() ||
-		launchpad_is_spv3_theme_active();
+	boolean spv3_active = cache_subengine_is_spv3();
 
 	if (!out)
 		return;
@@ -1337,7 +1386,7 @@ boolean opensauce_open_scripted_ui_widget(
 	for (i = 0; i < opensauce_ui_widget_count; i++)
 	{
 		if (opensauce_stricmp(opensauce_ui_widgets[i].name, widget_name) == 0 &&
-			opensauce_ui_widgets[i].tag_index != NONE)
+			tag_index_is_group(opensauce_ui_widgets[i].tag_index, OPENSAUCE_TAG_GROUP_DELA))
 		{
 			return ui_widget_load_by_name_or_tag(
 				NULL,
@@ -1699,7 +1748,7 @@ void opensauce_hs_pp_set_effect_shader_variable_integer_evaluate(
 		short var_idx = args[1].short_value;
 		long target_val = args[2].long_value;
 
-		if (effect_idx == opensauce_aa_effect_index && var_idx == 0)
+		if (opensauce_aa_effect_index != NONE && effect_idx == opensauce_aa_effect_index && var_idx == 0)
 			opensauce_aa_icon_index = PIN(target_val, 0L, 7L);
 		hs_return(thread_index, 0);
 	}
@@ -1719,7 +1768,7 @@ void opensauce_hs_pp_set_effect_shader_variable_real_evaluate(
 		short var_idx = args[1].short_value;
 		real v0 = args[2].real_value;
 
-		if (effect_idx == opensauce_hud_effect_index && var_idx == 0)
+		if (opensauce_hud_effect_index != NONE && effect_idx == opensauce_hud_effect_index && var_idx == 0)
 			opensauce_hud_walk = PIN(v0, 0.0f, 1.0f);
 		hs_return(thread_index, 0);
 	}
