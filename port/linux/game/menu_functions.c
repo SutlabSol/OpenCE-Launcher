@@ -4138,12 +4138,22 @@ enum
 {
 	MAP_STEP_MAPS,
 	MAP_STEP_DIFFICULTIES,
+	/* (SPV3 Firefight's, between its map and the difficulties: the
+	faction, the gamemode, the main variant, the sub variant, spv3_ff_*) */
+	MAP_STEP_SPV3_FACTIONS,
+	MAP_STEP_SPV3_GAMEMODES,
+	MAP_STEP_SPV3_VARIANTS,
+	MAP_STEP_SPV3_SUBVARIANTS,
 };
 
 static struct
 {
 	short kind, step;
 	short spv3_filter; /* 0=campaign only, 1=firefight only, 2=both */
+	/* SPV3 Firefight's rows chosen (spv3_ff_*): the map by name, its
+	faction, the main variant, the sub variant and the gamemode */
+	short spv3_map, spv3_faction;
+	short spv3_variant, spv3_subvariant, spv3_gamemode;
 	/* hosting over the network, which co-op needs */
 	boolean hosting;
 	/* the multiplayer maps (ui_widget_port_multiplayer_maps): the Xbox's,
@@ -4157,10 +4167,23 @@ static struct
 
 #define SERVER_SETUP_NAME "pc\\main_menu\\multiplayer_type_select\\server_settings\\server_settings_screen"
 
+static boolean spv3_ff_steps(void);
+
 static short map_step_count(void)
 {
 	if (map_list.step == MAP_STEP_DIFFICULTIES)
 		return NUMBER_OF_GAME_DIFFICULTY_LEVELS;
+	if (map_list.step == MAP_STEP_SPV3_VARIANTS)
+		return SPV3_FF_VARIANT_COUNT;
+	if (map_list.step == MAP_STEP_SPV3_SUBVARIANTS)
+		return SPV3_FF_SUBVARIANT_COUNT;
+	if (map_list.step == MAP_STEP_SPV3_GAMEMODES)
+		return SPV3_FF_GAMEMODE_COUNT;
+	if (map_list.step == MAP_STEP_SPV3_FACTIONS)
+		return spv3_ff_faction_count(map_list.spv3_map);
+	/* (SPV3 Firefight's maps by name: spv3_ff_map_count) */
+	if (spv3_mode_active() && spv3_ff_steps())
+		return spv3_ff_map_count();
 	return map_kind_count(map_list.kind, map_list.map_count);
 }
 
@@ -4221,6 +4244,85 @@ static wchar_t const *spv3_engine_difficulty_label(short difficulty)
 {
 	static wchar_t const * const labels[4] = { L"Noble", L"Normal", L"Heroic", L"Legendary" };
 	return labels[PIN(difficulty, 0, 3)];
+}
+
+/* SPV3 Firefight's steps: the map by name (Engine, Rockslide, Covie Ship,
+Lobby, Swamp Tower), its faction (UNSC vs Covenant, UNSC vs Flood, Covenant
+vs Flood: the map's files), the gamemode (Survival, Squad Survival,
+Juggernaut), the main variant (Standard, Blitz, Tyrant, Endure), the sub
+variant (Regular, Pro, Fiesta), then the difficulty, as SPV3's own menu
+asks them (ui.yelo's set_* scripts). The map's set_modes script reads them
+from two engine globals at its start, rasterizer_effects_level and
+local_player_update_rate (opensauce_hs.c), which only the host's scripts
+read in network co-op (game.c). */
+static boolean spv3_ff_steps(void)
+{
+	return spv3_active_map_list_kind(map_list.kind) == _spv3_list_firefight;
+}
+
+static void spv3_ff_variant_text(short row, wchar_t *text)
+{
+	ustrncpy(text, spv3_maps_name((short)(SPV3_FF_VARIANT_DISPLAY_BASE + PIN(row, 0, SPV3_FF_VARIANT_COUNT - 1))),
+		ROW_TEXT_LENGTH - 1);
+	text[ROW_TEXT_LENGTH - 1] = 0;
+}
+
+static void spv3_ff_subvariant_text(short row, wchar_t *text)
+{
+	ustrncpy(text, spv3_maps_name((short)(SPV3_FF_SUBVARIANT_DISPLAY_BASE +
+		PIN(row, 0, SPV3_FF_SUBVARIANT_COUNT - 1))), ROW_TEXT_LENGTH - 1);
+	text[ROW_TEXT_LENGTH - 1] = 0;
+}
+
+static void spv3_ff_map_text(short row, wchar_t *text)
+{
+	wchar_t const *name = spv3_maps_name(spv3_ff_map_display_index(row));
+
+	ustrncpy(text, name ? name : L"", ROW_TEXT_LENGTH - 1);
+	text[ROW_TEXT_LENGTH - 1] = 0;
+}
+
+static void spv3_ff_faction_text(short row, wchar_t *text)
+{
+	wchar_t const *name = spv3_maps_name(spv3_ff_faction_display_index(map_list.spv3_map, row));
+
+	ustrncpy(text, name ? name : L"", ROW_TEXT_LENGTH - 1);
+	text[ROW_TEXT_LENGTH - 1] = 0;
+}
+
+static void spv3_ff_gamemode_text(short row, wchar_t *text)
+{
+	ustrncpy(text, spv3_maps_name((short)(SPV3_FF_GAMEMODE_DISPLAY_BASE + PIN(row, 0, SPV3_FF_GAMEMODE_COUNT - 1))),
+		ROW_TEXT_LENGTH - 1);
+	text[ROW_TEXT_LENGTH - 1] = 0;
+}
+
+/* SPV3 Firefight's Back: the difficulties back to the sub variants, those
+to the main variants, those to the gamemodes, those to the factions, those
+to the maps. FALSE when not on one of its steps. */
+static boolean spv3_ff_step_back(struct widget_instance *list)
+{
+	if (!spv3_mode_active() || !spv3_ff_steps())
+		return FALSE;
+	switch (map_list.step)
+	{
+	case MAP_STEP_DIFFICULTIES:
+		map_step_open(list, MAP_STEP_SPV3_SUBVARIANTS, map_list.spv3_subvariant);
+		return TRUE;
+	case MAP_STEP_SPV3_SUBVARIANTS:
+		map_step_open(list, MAP_STEP_SPV3_VARIANTS, map_list.spv3_variant);
+		return TRUE;
+	case MAP_STEP_SPV3_VARIANTS:
+		map_step_open(list, MAP_STEP_SPV3_GAMEMODES, map_list.spv3_gamemode);
+		return TRUE;
+	case MAP_STEP_SPV3_GAMEMODES:
+		map_step_open(list, MAP_STEP_SPV3_FACTIONS, map_list.spv3_faction);
+		return TRUE;
+	case MAP_STEP_SPV3_FACTIONS:
+		map_step_open(list, MAP_STEP_MAPS, map_list.spv3_map);
+		return TRUE;
+	}
+	return FALSE;
 }
 
 static struct
@@ -4576,7 +4678,12 @@ static void map_list_update(struct widget_instance *list)
 		spv3_list_kind_current = kind;
 		count = map_step_count();
 		entry = map_kind_rows_update(list, &map_list.first, count,
-			map_list.step == MAP_STEP_DIFFICULTIES ? spv3_difficulty_text : spv3_current_map_text);
+			map_list.step == MAP_STEP_DIFFICULTIES ? spv3_difficulty_text :
+			map_list.step == MAP_STEP_SPV3_VARIANTS ? spv3_ff_variant_text :
+			map_list.step == MAP_STEP_SPV3_SUBVARIANTS ? spv3_ff_subvariant_text :
+			map_list.step == MAP_STEP_SPV3_GAMEMODES ? spv3_ff_gamemode_text :
+			map_list.step == MAP_STEP_SPV3_FACTIONS ? spv3_ff_faction_text :
+			spv3_ff_steps() ? spv3_ff_map_text : spv3_current_map_text);
 		if (entry != NONE)
 			map_list.chosen = entry;
 		visible_set(named(description, "mp_map_right_item", 0), map_list.chosen < count);
@@ -4585,6 +4692,31 @@ static void map_list_update(struct widget_instance *list)
 		{
 			map_description_show(description, NONE,
 				(short)(SPV3_DIFFICULTY_DISPLAY_BASE + PIN(map_list.chosen, 0, 3)));
+		}
+		else if (map_list.step == MAP_STEP_SPV3_VARIANTS)
+		{
+			map_description_show(description, NONE,
+				(short)(SPV3_FF_VARIANT_DISPLAY_BASE + PIN(map_list.chosen, 0, SPV3_FF_VARIANT_COUNT - 1)));
+		}
+		else if (map_list.step == MAP_STEP_SPV3_SUBVARIANTS)
+		{
+			map_description_show(description, NONE,
+				(short)(SPV3_FF_SUBVARIANT_DISPLAY_BASE + PIN(map_list.chosen, 0, SPV3_FF_SUBVARIANT_COUNT - 1)));
+		}
+		else if (map_list.step == MAP_STEP_SPV3_GAMEMODES)
+		{
+			map_description_show(description, NONE,
+				(short)(SPV3_FF_GAMEMODE_DISPLAY_BASE + PIN(map_list.chosen, 0, SPV3_FF_GAMEMODE_COUNT - 1)));
+		}
+		else if (map_list.step == MAP_STEP_SPV3_FACTIONS)
+		{
+			map_description_show(description, NONE,
+				spv3_ff_faction_display_index(map_list.spv3_map, map_list.chosen));
+		}
+		else if (spv3_ff_steps())
+		{
+			map_description_show(description, NONE,
+				map_list.chosen < count ? spv3_ff_map_display_index(map_list.chosen) : NONE);
 		}
 		else
 		{
@@ -4704,11 +4836,68 @@ static boolean map_list_choose(struct widget_instance *list, boolean *widget_del
 			char const *map_name = custom_map_level_name(map_list.kind, map_list.level);
 			short difficulty = spv3_difficulty_row_to_engine(chosen);
 
+			/* (Firefight's variant and gamemode, read by the map's set_modes
+			script when it starts: spv3_ff_steps) */
+			if (spv3_ff_steps())
+			{
+				opensauce_rasterizer_effects_level = spv3_ff_variant_value(map_list.spv3_variant,
+					map_list.spv3_subvariant);
+				opensauce_local_player_update_rate = spv3_ff_gamemode_value(map_list.spv3_gamemode);
+				error(_error_silent, "spv3 firefight: %s variant %d gamemode %ld",
+					map_name ? map_name : "?", (int)opensauce_rasterizer_effects_level,
+					opensauce_local_player_update_rate);
+			}
 			if (!ui_widget_port_cooperative_level_choose(map_name, difficulty))
 				return campaign_fail();
 			return ui_widget_port_open(list, SERVER_SETUP_NAME, widget_deleted);
 		}
 		ui_play_audio_feedback_sound(SOUND_FORWARD);
+		/* (Firefight's: faction, gamemode, main variant, sub variant, then
+		the difficulty) */
+		if (map_list.step == MAP_STEP_SPV3_FACTIONS)
+		{
+			short entry = spv3_ff_faction_entry(map_list.spv3_map, chosen);
+
+			if (entry == NONE)
+				return campaign_fail();
+			map_list.spv3_faction = chosen;
+			map_list.level = entry;
+			map_step_open(list, MAP_STEP_SPV3_GAMEMODES, map_list.spv3_gamemode);
+			return FALSE;
+		}
+		if (map_list.step == MAP_STEP_SPV3_GAMEMODES)
+		{
+			map_list.spv3_gamemode = chosen;
+			map_step_open(list, MAP_STEP_SPV3_VARIANTS, map_list.spv3_variant);
+			return FALSE;
+		}
+		if (map_list.step == MAP_STEP_SPV3_VARIANTS)
+		{
+			map_list.spv3_variant = chosen;
+			map_step_open(list, MAP_STEP_SPV3_SUBVARIANTS, map_list.spv3_subvariant);
+			return FALSE;
+		}
+		if (map_list.step == MAP_STEP_SPV3_SUBVARIANTS)
+		{
+			map_list.spv3_subvariant = chosen;
+			map_step_open(list, MAP_STEP_DIFFICULTIES, spv3_difficulty_engine_to_row(main_get_difficulty()));
+			return FALSE;
+		}
+		/* (a Firefight map by name: its faction first, on the rows played last) */
+		if (spv3_ff_steps())
+		{
+			short last_map, last_faction;
+
+			map_list.spv3_map = chosen;
+			spv3_ff_options_map_set(spv3_ff_map_display_index(chosen));
+			spv3_ff_entry_rows(map_list.level, &last_map, &last_faction);
+			map_list.spv3_faction = last_map == chosen ? last_faction : 0;
+			spv3_ff_variant_rows(opensauce_rasterizer_effects_level, &map_list.spv3_variant,
+				&map_list.spv3_subvariant);
+			map_list.spv3_gamemode = spv3_ff_gamemode_row(opensauce_local_player_update_rate);
+			map_step_open(list, MAP_STEP_SPV3_FACTIONS, map_list.spv3_faction);
+			return FALSE;
+		}
 		map_list.level = chosen;
 		map_step_open(list, MAP_STEP_DIFFICULTIES, spv3_difficulty_engine_to_row(main_get_difficulty()));
 		return FALSE;
@@ -4777,6 +4966,8 @@ static boolean map_list_back(struct widget_instance *list, boolean *widget_delet
 		return TRUE;
 	}
 	ui_play_audio_feedback_sound(SOUND_BACK);
+	if (spv3_ff_step_back(list))
+		return TRUE;
 	if (map_list.step == MAP_STEP_DIFFICULTIES)
 	{
 		map_step_open(list, MAP_STEP_MAPS, map_list.level);
@@ -4793,7 +4984,7 @@ static boolean mcc_host_back(struct widget_instance *widget, boolean *widget_del
 	struct widget_instance *list = named(widget, "mp_map_select_list_2", 0);
 
 	if (list && (map_kind_mcc(map_list.kind) || map_kind_yelo(map_list.kind) ||
-		map_list.step == MAP_STEP_DIFFICULTIES))
+		map_list.step != MAP_STEP_MAPS))
 		return map_list_back(list, widget_deleted);
 	ui_play_audio_feedback_sound(SOUND_BACK);
 	ui_widget_port_go_back(widget);
