@@ -13,6 +13,9 @@ static struct object_definition *object_definition_get(long i){return definition
 static struct { int rasterizer_target; } global_window_parameters;
 static struct { int draw_environment_shadows; } rasterizer_debug_options;
 static const void *cached_bsp;
+static short cached_bsp_index = NONE;
+static const void *global_structure_bsp_get(void){return cached_bsp;}
+static short global_structure_bsp_index_get(void){return cached_bsp_index;}
 static short prepared_sky = NONE;
 static int sun_enabled;
 static short sun_cluster_sky(int cluster){return cluster;}

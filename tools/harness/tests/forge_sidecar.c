@@ -145,7 +145,7 @@ static void reset_sidecar_runtime(void)
 
 /* Browser listing names are independent of the wire version and game kind. */
 #define P2P_LISTING_NAME_SIZE 31
-struct p2p_listing { int network_version, kind; char name[32], gametype[32]; };
+struct p2p_listing { int network_version, kind; char name[32], gametype[32], map[64]; };
 static void text_to_wide(char const *s, wchar_t *out, size_t cap) { mbstowcs(out, s, cap); }
 static int player_name_clean(wchar_t *s, size_t cap) { return !!*s; }
 static struct forge_sidecar_tag_instance tags[2];
@@ -158,6 +158,9 @@ struct particle_system_datum { int flags; long object_index; };
 static struct particle_system_datum particles;
 #define particle_system_get(index) (&particles)
 #define SET_FLAG(flags, bit, value) ((flags) = ((flags) & ~(1 << (bit))) | ((!!(value)) << (bit)))
+static boolean spv3_mode_active(void) { return FALSE; }
+static boolean spv3_coop_is_spv3_map(char const *map_name) { (void)map_name; return FALSE; }
+static char const *browser_resolve_spv3_map(char const *map_name, char *buf, size_t cap) { (void)buf; (void)cap; return map_name; }
 #include "round.inc"
 
 static void check_round(void)
