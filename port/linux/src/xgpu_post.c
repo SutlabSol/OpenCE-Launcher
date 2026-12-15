@@ -150,6 +150,9 @@ static struct
 	float spv3_prev_time_sec[4];
 	GLuint spv3_depth_sampler;
 	GLuint spv3_repeat_sampler;
+	/* VISR's classes of the view's pixels (spv3_classes_draw), and its size */
+	GLuint spv3_classes, spv3_classes_fbo;
+	unsigned long spv3_classes_width, spv3_classes_height;
 	/* each set's programs or textures could not be made */
 	BOOL failed[NUMBER_OF_POST_SETS];
 	/* the size of the textures below, and color's internal format */
@@ -1012,7 +1015,16 @@ static const char spv3_source[] =
 	"/* tan_hx, tan_hy, vol_strength, ssr_strength */\n"
 	"uniform vec4 spv3_post_d;\n"
 	"uniform mat4 spv3_prev_clip;\n"
+	"/* VISR's class of each pixel, in thirds (spv3_classes_draw) */\n"
+	"uniform sampler2D class_texture;\n"
 	"out vec4 result;\n"
+	"\n"
+	"/* VISR's class of what is drawn at uv (flag 262144: rasterizer_port_visr_class): the level 0, an enemy 1, a\n"
+	"friend 2, an item 3 */\n"
+	"int visr_class_at(vec2 uv)\n"
+	"{\n"
+	"\treturn int(textureLod(class_texture, uv, 0.0).r * 3.0 + 0.5);\n"
+	"}\n"
 	"\n"
 	"vec3 sample_clamped(vec2 uv)\n"
 	"{\n"
@@ -1299,7 +1311,37 @@ static const char spv3_source[] =
 	"\t\tfloat nv_gain = pow(max(lum, 0.002), 0.56) * 1.24 + 0.04;\n"
 	"\t\tvec3 nv_rgb = mix(base * vec3(0.68, 0.86, 1.06), vec3(nv_gain * 0.62, nv_gain * 0.85, nv_gain * 1.08), 0.54);\n"
 	"\t\tfloat scan = 0.985 + 0.015 * sin(gl_FragCoord.y * 1.57 + spv3_extra.y * 6.0);\n"
-	"\t\tvec3 edge_tint = vec3(1.0, 0.78, 0.16) * (geom_edge * 1.05) + vec3(0.35, 0.78, 1.0) * (sonar * (0.28 + 0.45 * geom_edge));\n"
+	/* the outline's colour by what it is of (visr_class_at: the level 0, an enemy 1, a friend 2, an item 3), the class of the
+	pixel or of one beside it, an enemy's first, then a friend's, then an item's: the level's blue where there are none */
+	"\t\tvec3 class_rgb = vec3(0.22, 0.56, 1.0);\n"
+	"\t\tfloat class_fill = 0.0;\n"
+	"\t\tif ((flags & 262144) != 0)\n"
+	"\t\t{\n"
+	"\t\t\tvec2 class_step = metrics.xy * 1.35;\n"
+	"\t\t\tint best = 0;\n"
+	"\t\t\tint best_rank = 0;\n"
+	"\t\t\tint own = 0;\n"
+	"\t\t\tfor (int tap = 0; tap < 5; tap++)\n"
+	"\t\t\t{\n"
+	"\t\t\t\tvec2 offset = tap == 1 ? vec2(class_step.x, 0.0) : tap == 2 ? vec2(-class_step.x, 0.0) :\n"
+	"\t\t\t\t\ttap == 3 ? vec2(0.0, class_step.y) : tap == 4 ? vec2(0.0, -class_step.y) : vec2(0.0);\n"
+	"\t\t\t\tint c = visr_class_at(clamp(scene_uv + offset, bounds.xy, bounds.zw));\n"
+	"\t\t\t\tint rank = c == 1 ? 3 : c == 2 ? 2 : c == 3 ? 1 : 0;\n"
+	"\t\t\t\tif (tap == 0)\n"
+	"\t\t\t\t\town = c;\n"
+	"\t\t\t\tif (rank > best_rank)\n"
+	"\t\t\t\t{\n"
+	"\t\t\t\t\tbest_rank = rank;\n"
+	"\t\t\t\t\tbest = c;\n"
+	"\t\t\t\t}\n"
+	"\t\t\t}\n"
+	"\t\t\tclass_rgb = best == 1 ? vec3(1.0, 0.14, 0.10) : best == 2 ? vec3(0.22, 1.0, 0.26) :\n"
+	"\t\t\t\tbest == 3 ? vec3(0.80, 0.96, 1.0) : class_rgb;\n"
+	"\t\t\tclass_fill = own == 1 ? 0.30 : own != 0 ? 0.15 : 0.0;\n"
+	"\t\t\tif (own != 0)\n"
+	"\t\t\t\tnv_rgb = mix(nv_rgb, vec3(dot(nv_rgb, vec3(0.333))) * class_rgb * 1.7, class_fill);\n"
+	"\t\t}\n"
+	"\t\tvec3 edge_tint = class_rgb * (geom_edge * 1.05) + vec3(0.35, 0.78, 1.0) * (sonar * (0.28 + 0.45 * geom_edge));\n"
 	"\t\tvec3 visr_col = nv_rgb * scan + edge_tint;\n"
 	"\t\tcol = mix(col, visr_col, visr);\n"
 	"\t\tcol += vec3(0.42, 0.82, 1.0) * (flare * 0.28);\n"
@@ -1559,6 +1601,7 @@ static GLuint program_build(int which)
 		{ "bloom_texture", 1 }, { "ao_texture", 2 }, { "depth_texture", 3 },
 		{ "vol_texture", 4 }, { "ssr_texture", 5 },
 		{ "luma_texture", 6 }, { "dirt_texture", 7 }, { "noise_texture", 8 },
+		{ "class_texture", 9 },
 		{ "near_texture", 2 }, { "wide_texture", 1 }, { "scene_texture", 2 },
 	};
 	struct xgpu_text text = { 0 };
@@ -2387,11 +2430,70 @@ void xgpu_post_spv3_reset(void)
 	}
 }
 
+/* VISR's classes of the view's pixels (the stencil's bits 4 and 5: rasterizer_port_visr_class) into a texture of their own,
+in thirds, by a fill of each class where the stencil has it (a stencil cannot be sampled everywhere: WebGL); 0 if it cannot
+be */
+static GLuint spv3_classes_draw(GLuint stencil_texture, unsigned long width, unsigned long height, const GLint corners[4])
+{
+	static const float ring[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	BOOL complete;
+	int visr_class;
+
+	if (!programs_prepare(_post_set_fill, _post_program_fill, _post_program_fill))
+		return 0;
+	if (post.spv3_classes && (post.spv3_classes_width != width || post.spv3_classes_height != height))
+	{
+		glDeleteFramebuffers(1, &post.spv3_classes_fbo);
+		glDeleteTextures(1, &post.spv3_classes);
+		post.spv3_classes = post.spv3_classes_fbo = 0;
+	}
+	if (!post.spv3_classes)
+	{
+		post.spv3_classes = texture_new(GL_R8, width, height, GL_RED, NULL);
+		glGenFramebuffers(1, &post.spv3_classes_fbo);
+		post.spv3_classes_width = width;
+		post.spv3_classes_height = height;
+	}
+	glBindFramebuffer(GL_FRAMEBUFFER, post.spv3_classes_fbo);
+	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, post.spv3_classes, 0);
+	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, stencil_texture, 0);
+	complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+	if (complete)
+	{
+		pass_state();
+		glViewport(corners[0], corners[1], corners[2] - corners[0], corners[3] - corners[1]);
+		glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+		glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+		glClear(GL_COLOR_BUFFER_BIT);
+		glEnable(GL_STENCIL_TEST);
+		glStencilMask(0);
+		glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+		glUseProgram(post.programs[_post_program_fill]);
+		glUniform4fv(post.fill_ring, 1, ring);
+		for (visr_class = 1; visr_class < 4; visr_class++)
+		{
+			float color[4];
+
+			color[0] = (float)visr_class / 3.0f;
+			color[1] = color[2] = 0.0f;
+			color[3] = 1.0f;
+			glStencilFunc(GL_EQUAL, visr_class << 4, 0x30);
+			glUniform4fv(post.fill_color, 1, color);
+			glDrawArrays(GL_TRIANGLES, 0, 3);
+		}
+		glDisable(GL_STENCIL_TEST);
+		glStencilMask(0xFF);
+	}
+	/* (the depth buffer let go of, to be sampled and drawn into again) */
+	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
+	return complete ? post.spv3_classes : 0;
+}
+
 BOOL xgpu_post_spv3(GLuint source, GLuint source_texture, GLuint destination, GLenum format,
 	unsigned long width, unsigned long height, const GLint corners[4],
 	GLuint depth_texture, const GLuint visor_textures[XGPU_SPV3_VISOR_LAYERS],
 	GLuint aa_icon_texture, const GLuint ctn_textures[2],
-	GLuint lens_dirt_texture, GLuint noise_texture,
+	GLuint lens_dirt_texture, GLuint noise_texture, GLuint stencil_texture,
 	const struct xgpu_spv3_post_params *params)
 {
 	struct spv3_visor_layer_layout
@@ -2419,7 +2521,7 @@ BOOL xgpu_post_spv3(GLuint source, GLuint source_texture, GLuint destination, GL
 	float bounds[4], half_bounds[4], ability[4], extra[4], extra_b[4], post_a[4], post_b[4], post_c[4], post_d[4], half_metrics[4];
 	GLint half_corners[4];
 	BOOL need_bloom, need_ao, has_depth, need_vol, need_ssr, need_luma, has_native_visor, has_aa_icon, has_ctn;
-	GLuint luma_curr_tex = 0;
+	GLuint luma_curr_tex = 0, classes_texture = 0;
 	int flags, i, win;
 	float delta_t;
 
@@ -2450,6 +2552,8 @@ BOOL xgpu_post_spv3(GLuint source, GLuint source_texture, GLuint destination, GL
 	}
 	has_aa_icon = (aa_icon_texture != 0 && params->aa_icon_alpha > 0.001f);
 	has_ctn = (ctn_textures && ctn_textures[0] != 0 && ctn_textures[1] != 0 && params->ctn_alpha > 0.001f);
+	if (stencil_texture && params->visr_classes && params->visr > 0.001f)
+		classes_texture = spv3_classes_draw(stencil_texture, width, height, corners);
 	pass_state();
 	if (destination == source)
 	{
@@ -2513,7 +2617,8 @@ BOOL xgpu_post_spv3(GLuint source, GLuint source_texture, GLuint destination, GL
 		(need_ssr ? 16384 : 0) |
 		(need_luma ? 32768 : 0) |
 		(lens_dirt_texture != 0 ? 65536 : 0) |
-		(noise_texture != 0 ? 131072 : 0);
+		(noise_texture != 0 ? 131072 : 0) |
+		(classes_texture != 0 ? 262144 : 0);
 	post_b[0] = params->z_near;
 	post_b[1] = params->z_far;
 	post_b[2] = params->reversed_depth ? 1.0f : 0.0f;
@@ -2701,6 +2806,9 @@ BOOL xgpu_post_spv3(GLuint source, GLuint source_texture, GLuint destination, GL
 	{
 		texture_bind(8, source_texture);
 	}
+	glActiveTexture(GL_TEXTURE9);
+	glBindTexture(GL_TEXTURE_2D, classes_texture ? classes_texture : source_texture);
+	glBindSampler(9, post.spv3_depth_sampler);
 	glUseProgram(post.programs[_post_program_spv3]);
 	glUniform4fv(post.spv3_bounds[_post_program_spv3], 1, bounds);
 	glUniform4fv(post.spv3_params[_post_program_spv3], 1, ability);

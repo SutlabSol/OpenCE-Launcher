@@ -961,6 +961,10 @@ void rasterizer_text_cache_flush(
 	void);
 void rasterizer_text_cache_dispose(
 	void);
+/* port: VISR's class (opensauce_hs.h) written into the stencil by what is
+drawn from now on, or NONE: nothing (rasterizer_xbox.c) */
+void rasterizer_port_visr_class(
+	long visr_class);
 
 /* ---------- globals */
 

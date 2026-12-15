@@ -108,6 +108,27 @@ void opensauce_hs_get_local_postprocess(
 void opensauce_hs_sync_spv3_config(
 	void);
 
+/* port: VISR's classes of what is drawn, which the stencil keeps for its
+outlines' colours (rasterizer_port_visr_class) */
+enum
+{
+	_visr_class_world = 0,
+	_visr_class_enemy,
+	_visr_class_friend,
+	_visr_class_item,
+	NUMBER_OF_VISR_CLASSES
+};
+
+/* a view begins: whether VISR is seen in it (FALSE: no class is given) */
+void opensauce_hs_visr_window(
+	short local_player_index,
+	boolean active);
+/* the class of a model drawn for the object (its index, or another
+identifier), or NONE: none written */
+long opensauce_hs_visr_model_class(
+	long object_index,
+	boolean first_person);
+
 void opensauce_hs_get_postprocess_config(
 	struct opensauce_spv3_postprocess_config *out);
 
