@@ -438,10 +438,15 @@ BOOL xgpu_post_fill(const GLint corners[4], const float color[3], const float ri
 
 #include "xgpu_spv3_post.h"
 
+/* OpenSauce/SPV3 MRT R8 class buffer capture for team-colored VISR */
+void halo_spv3_visr_capture_begin(int active);
+void halo_spv3_visr_set_object_class(int class_id);
+
 /* OpenSauce/SPV3 full-screen post-process pipeline */
 BOOL xgpu_post_spv3(GLuint source, GLuint source_texture, GLuint destination, GLenum format,
 	unsigned long width, unsigned long height, const GLint corners[4],
-	GLuint depth_texture, const GLuint visor_textures[XGPU_SPV3_VISOR_LAYERS],
+	GLuint depth_texture, GLuint visr_id_texture,
+	const GLuint visor_textures[XGPU_SPV3_VISOR_LAYERS],
 	GLuint aa_icon_texture, const GLuint ctn_textures[2],
 	GLuint lens_dirt_texture, GLuint noise_texture,
 	const struct xgpu_spv3_post_params *params);

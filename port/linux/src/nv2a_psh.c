@@ -224,7 +224,8 @@ static void combiner_stage(struct xgpu_text *text, const DWORD *state, int stage
 		if (flags & 0x04)
 		{
 			if (mux_msb)
-				xgpu_text_append(text, "\t\t%s %sSUM = r0.a >= 0.5 ? %sCD : %sAB;\n", type, prefix, prefix, prefix);
+				/* NV2A mux_msb tests bit 7 (>= 128/255), matching D3D cnd (> 0.5) so exact equality (0.5) stays unselected (filled). */
+				xgpu_text_append(text, "\t\t%s %sSUM = r0.a >= (128.0 / 255.0) ? %sCD : %sAB;\n", type, prefix, prefix, prefix);
 			else
 				xgpu_text_append(text, "\t\t%s %sSUM = (int(r0.a * 255.0 + 0.5) & 1) != 0 ? %sCD : %sAB;\n",
 					type, prefix, prefix, prefix);
@@ -832,6 +833,10 @@ char *nv2a_pixel_shader_to_glsl(const struct nv2a_pixel_shader_key *key)
 		"in vec4 xT3;\n"
 		"in float xFog;\n"
 		"layout(location = 0) out vec4 fragment_color;\n"
+#ifndef HALO_GLES
+		"layout(location = 1) out vec4 visr_id_out;\n"
+		"uniform float spv3_visr_class;\n"
+#endif
 		XGPU_PIXEL_UNIFORMS);
 	for (stage = 0; stage < 4; stage++)
 		xgpu_text_append(&text, "uniform %s tex%d;\n", sampler_declaration(key->sampler_type[stage]), stage);
@@ -1009,10 +1014,16 @@ char *nv2a_pixel_shader_to_glsl(const struct nv2a_pixel_shader_key *key)
 			"blend_constant", "(1.0 - blend_constant)", "vec4(blend_constant.a)", "vec4(1.0 - blend_constant.a)"
 		};
 
+#ifndef HALO_GLES
+		xgpu_text_append(&text, "\tvisr_id_out = vec4(spv3_visr_class, 0.0, 0.0, 1.0);\n");
+#endif
 		xgpu_text_append(&text, "\tfragment_color = clamp(result, 0.0, 1.0) * %s;\n}\n",
 			factors[(key->source_blend - 1) & 3]);
 		return text.buffer;
 	}
+#ifndef HALO_GLES
+	xgpu_text_append(&text, "\tvisr_id_out = vec4(spv3_visr_class, 0.0, 0.0, 1.0);\n");
+#endif
 	xgpu_text_append(&text, "\tfragment_color = clamp(result, 0.0, 1.0);\n}\n");
 	return text.buffer;
 }

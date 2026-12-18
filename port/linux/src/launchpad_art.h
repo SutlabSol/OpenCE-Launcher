@@ -52,13 +52,16 @@ unsigned char *launchpad_art_extract_spv3_cursor_rgba(
 	int *hot_y);
 
 /* Synthesizes SPV3 custom-menu chrome (pills, highlight bars, modal dialog,
-   wireframes, arrows, and QTypePro headers) from real ui.yelo bitmaps.
-   Returns newly malloc'd RGBA matching w x h, or NULL to keep fallback tinting. */
+   wireframes, arrows, full-screen bokeh backdrop, and QTypePro headers)
+   from real ui.yelo bitmaps.
+   Returns newly malloc'd RGBA and writes *out_w x *out_h, or NULL for fallback tinting. */
 unsigned char *launchpad_art_render_spv3_menu_art_rgba(
 	const char *png_name,
 	const unsigned char *orig_rgba,
 	unsigned long w,
 	unsigned long h,
-	const char *data_root);
+	const char *data_root,
+	unsigned long *out_w,
+	unsigned long *out_h);
 
 #endif /* LAUNCHPAD_ART_H */

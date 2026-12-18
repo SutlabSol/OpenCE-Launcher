@@ -995,6 +995,7 @@ static const char spv3_source[] =
 	"uniform sampler2D luma_texture;\n"
 	"uniform sampler2D dirt_texture;\n"
 	"uniform sampler2D noise_texture;\n"
+	"uniform sampler2D visr_id_texture;\n"
 	"uniform vec4 metrics;\n"
 	"uniform vec4 bounds;\n"
 	"/* visr, visr_flare, thermal, reflex */\n"
@@ -1080,6 +1081,7 @@ static const char spv3_source[] =
 	"\tbool has_luma_tex = ((flags & 32768) != 0);\n"
 	"\tbool has_dirt_tex = ((flags & 65536) != 0);\n"
 	"\tbool has_noise_tex = ((flags & 131072) != 0);\n"
+	"\tbool has_visr_id = ((flags & 262144) != 0);\n"
 	"\tfloat rain_amt = clamp(spv3_extra_b.x, 0.0, 1.0);\n"
 	"\tvec2 scene_uv = uv;\n"
 	"\tif (rain_amt > 0.001)\n"
@@ -1265,14 +1267,13 @@ static const char spv3_source[] =
 	"\n"
 	"\tif (visr > 0.001 || flare > 0.001)\n"
 	"\t{\n"
-	"\t\tvec2 step_uv = metrics.xy * 1.35;\n"
-	"\t\tvec3 c00 = sample_clamped(scene_uv + vec2(-step_uv.x, -step_uv.y));\n"
-	"\t\tvec3 c20 = sample_clamped(scene_uv + vec2(step_uv.x, -step_uv.y));\n"
-	"\t\tvec3 c02 = sample_clamped(scene_uv + vec2(-step_uv.x, step_uv.y));\n"
-	"\t\tvec3 c22 = sample_clamped(scene_uv + vec2(step_uv.x, step_uv.y));\n"
 	"\t\tfloat lum = dot(base, vec3(0.2126, 0.7152, 0.0722));\n"
-	"\t\tfloat color_edge = smoothstep(0.07, 0.30, length(c22 - c00) + length(c20 - c02));\n"
-	"\t\tfloat geom_edge = color_edge * 0.45;\n"
+	"\t\tvec3 nv_bg = vec3(0.0, 0.502, 1.0);\n"
+	"\t\tvec3 nv_ally = vec3(0.0, 1.0, 0.0);\n"
+	"\t\tvec3 nv_enemy = vec3(1.0, 0.0, 0.0);\n"
+	"\t\tvec3 nv_neutral = vec3(0.0, 0.824, 1.0);\n"
+	"\t\tvec3 nv_ctrl = vec3(1.0, 1.0, 0.0);\n"
+	"\t\tfloat depth_edge = 0.0;\n"
 	"\t\tif (has_depth && lin_z >= 0.35 && d_fwd < 0.999)\n"
 	"\t\t{\n"
 	"\t\t\tfloat zx = linearize_depth(read_fwd_depth(scene_uv + vec2(metrics.x, 0.0)));\n"
@@ -1292,17 +1293,44 @@ static const char spv3_source[] =
 	"\t\t\tvec3 n2 = lc2 > 0.00001 ? (c2 / lc2) : vec3(0.0, 0.0, 1.0);\n"
 	"\t\t\tfloat d_jump = (abs(zx - lin_z) + abs(zy - lin_z)) / max(lin_z * 0.09, 0.12);\n"
 	"\t\t\tfloat n_jump = 1.0 - clamp(dot(nc, n2), 0.0, 1.0);\n"
-	"\t\t\tgeom_edge = max(geom_edge, clamp(d_jump * 0.7 + smoothstep(0.18, 0.65, n_jump) * 1.1, 0.0, 1.35));\n"
+	"\t\t\tdepth_edge = clamp((d_jump * 0.72 + smoothstep(0.18, 0.65, n_jump) * 1.1) * 1.4, 0.0, 1.25);\n"
 	"\t\t}\n"
-	"\t\tfloat pulse_r = fract(spv3_extra.y * 0.35);\n"
-	"\t\tfloat sonar = smoothstep(0.06, 0.0, abs(length(norm_uv * 2.0 - 1.0) - pulse_r * 1.65)) * (1.0 - pulse_r);\n"
+	"\t\telse\n"
+	"\t\t{\n"
+	"\t\t\tvec2 step_uv = metrics.xy * 1.35;\n"
+	"\t\t\tvec3 c00 = sample_clamped(scene_uv + vec2(-step_uv.x, -step_uv.y));\n"
+	"\t\t\tvec3 c20 = sample_clamped(scene_uv + vec2(step_uv.x, -step_uv.y));\n"
+	"\t\t\tvec3 c02 = sample_clamped(scene_uv + vec2(-step_uv.x, step_uv.y));\n"
+	"\t\t\tvec3 c22 = sample_clamped(scene_uv + vec2(step_uv.x, step_uv.y));\n"
+	"\t\t\tdepth_edge = smoothstep(0.08, 0.34, length(c22 - c00) + length(c20 - c02)) * 0.55;\n"
+	"\t\t}\n"
+	"\t\tint cid = 0;\n"
+	"\t\tint sil_cid = 0;\n"
+	"\t\tfloat sil_hit = 0.0;\n"
+	"\t\tif (has_visr_id)\n"
+	"\t\t{\n"
+	"\t\t\tcid = int(textureLod(visr_id_texture, clamp(scene_uv, bounds.xy, bounds.zw), 0.0).r * 4.0 + 0.5);\n"
+	"\t\t\tint cl = int(textureLod(visr_id_texture, clamp(scene_uv - vec2(metrics.x * 1.4, 0.0), bounds.xy, bounds.zw), 0.0).r * 4.0 + 0.5);\n"
+	"\t\t\tint cr = int(textureLod(visr_id_texture, clamp(scene_uv + vec2(metrics.x * 1.4, 0.0), bounds.xy, bounds.zw), 0.0).r * 4.0 + 0.5);\n"
+	"\t\t\tint cu = int(textureLod(visr_id_texture, clamp(scene_uv - vec2(0.0, metrics.y * 1.4), bounds.xy, bounds.zw), 0.0).r * 4.0 + 0.5);\n"
+	"\t\t\tint cd = int(textureLod(visr_id_texture, clamp(scene_uv + vec2(0.0, metrics.y * 1.4), bounds.xy, bounds.zw), 0.0).r * 4.0 + 0.5);\n"
+	"\t\t\tif (cl != cid || cr != cid || cu != cid || cd != cid)\n"
+	"\t\t\t{\n"
+	"\t\t\t\tsil_hit = 1.0;\n"
+	"\t\t\t\tsil_cid = max(cid, max(max(cl, cr), max(cu, cd)));\n"
+	"\t\t\t}\n"
+	"\t\t}\n"
+	"\t\tvec3 body_col = (cid == 1) ? nv_ally : (cid == 2) ? nv_enemy : (cid == 3) ? nv_neutral : (cid == 4) ? nv_ctrl : nv_bg;\n"
+	"\t\tvec3 sil_col = (sil_cid == 1) ? nv_ally : (sil_cid == 2) ? nv_enemy : (sil_cid == 3) ? nv_neutral : (sil_cid == 4) ? nv_ctrl : nv_bg;\n"
 	"\t\tfloat nv_gain = pow(max(lum, 0.002), 0.56) * 1.24 + 0.04;\n"
-	"\t\tvec3 nv_rgb = mix(base * vec3(0.68, 0.86, 1.06), vec3(nv_gain * 0.62, nv_gain * 0.85, nv_gain * 1.08), 0.54);\n"
+	"\t\tvec3 nv_rgb = mix(base * vec3(0.70, 0.86, 1.06), vec3(nv_gain * 0.52, nv_gain * 0.80, nv_gain * 1.06), 0.50);\n"
+	"\t\tif (cid > 0)\n"
+	"\t\t\tnv_rgb = mix(nv_rgb, body_col, 0.20);\n"
 	"\t\tfloat scan = 0.985 + 0.015 * sin(gl_FragCoord.y * 1.57 + spv3_extra.y * 6.0);\n"
-	"\t\tvec3 edge_tint = vec3(1.0, 0.78, 0.16) * (geom_edge * 1.05) + vec3(0.35, 0.78, 1.0) * (sonar * (0.28 + 0.45 * geom_edge));\n"
+	"\t\tvec3 edge_tint = (sil_hit > 0.5 && sil_cid > 0) ? (sil_col * 0.95) : (nv_bg * (depth_edge * 0.62));\n"
 	"\t\tvec3 visr_col = nv_rgb * scan + edge_tint;\n"
 	"\t\tcol = mix(col, visr_col, visr);\n"
-	"\t\tcol += vec3(0.42, 0.82, 1.0) * (flare * 0.28);\n"
+	"\t\tcol += vec3(0.42, 0.82, 1.0) * (flare * 0.24);\n"
 	"\t}\n"
 	"\tif (thermal > 0.001)\n"
 	"\t{\n"
@@ -1558,7 +1586,7 @@ static GLuint program_build(int which)
 		{ "search_texture", 2 }, { "weights_texture", 1 },
 		{ "bloom_texture", 1 }, { "ao_texture", 2 }, { "depth_texture", 3 },
 		{ "vol_texture", 4 }, { "ssr_texture", 5 },
-		{ "luma_texture", 6 }, { "dirt_texture", 7 }, { "noise_texture", 8 },
+		{ "luma_texture", 6 }, { "dirt_texture", 7 }, { "noise_texture", 8 }, { "visr_id_texture", 9 },
 		{ "near_texture", 2 }, { "wide_texture", 1 }, { "scene_texture", 2 },
 	};
 	struct xgpu_text text = { 0 };
@@ -2389,7 +2417,8 @@ void xgpu_post_spv3_reset(void)
 
 BOOL xgpu_post_spv3(GLuint source, GLuint source_texture, GLuint destination, GLenum format,
 	unsigned long width, unsigned long height, const GLint corners[4],
-	GLuint depth_texture, const GLuint visor_textures[XGPU_SPV3_VISOR_LAYERS],
+	GLuint depth_texture, GLuint visr_id_texture,
+	const GLuint visor_textures[XGPU_SPV3_VISOR_LAYERS],
 	GLuint aa_icon_texture, const GLuint ctn_textures[2],
 	GLuint lens_dirt_texture, GLuint noise_texture,
 	const struct xgpu_spv3_post_params *params)
@@ -2513,7 +2542,8 @@ BOOL xgpu_post_spv3(GLuint source, GLuint source_texture, GLuint destination, GL
 		(need_ssr ? 16384 : 0) |
 		(need_luma ? 32768 : 0) |
 		(lens_dirt_texture != 0 ? 65536 : 0) |
-		(noise_texture != 0 ? 131072 : 0);
+		(noise_texture != 0 ? 131072 : 0) |
+		(visr_id_texture != 0 ? 262144 : 0);
 	post_b[0] = params->z_near;
 	post_b[1] = params->z_far;
 	post_b[2] = params->reversed_depth ? 1.0f : 0.0f;
@@ -2701,6 +2731,16 @@ BOOL xgpu_post_spv3(GLuint source, GLuint source_texture, GLuint destination, GL
 	{
 		texture_bind(8, source_texture);
 	}
+	if (visr_id_texture)
+	{
+		glActiveTexture(GL_TEXTURE9);
+		glBindTexture(GL_TEXTURE_2D, visr_id_texture);
+		glBindSampler(9, post.spv3_depth_sampler);
+	}
+	else
+	{
+		texture_bind(9, source_texture);
+	}
 	glUseProgram(post.programs[_post_program_spv3]);
 	glUniform4fv(post.spv3_bounds[_post_program_spv3], 1, bounds);
 	glUniform4fv(post.spv3_params[_post_program_spv3], 1, ability);
@@ -2747,8 +2787,6 @@ BOOL xgpu_post_spv3(GLuint source, GLuint source_texture, GLuint destination, GL
 			for (i = 0; i < XGPU_SPV3_VISOR_LAYERS; i++)
 			{
 				float a_scale = visor_layout[i].alpha * params->visor;
-				float sway_mul = (i <= 3) ? 1.0f : (i >= 8 && i <= 11) ? 1.35f : 0.65f;
-				float bob_mul = (i <= 3) ? 1.0f : (i >= 8 && i <= 11) ? 0.80f : 0.50f;
 
 				if (!visor_textures[i])
 					continue;
@@ -2772,12 +2810,12 @@ BOOL xgpu_post_spv3(GLuint source, GLuint source_texture, GLuint destination, GL
 					tint[3] = a_scale;
 					glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 				}
-				rect[0] = (visor_layout[i].x0 <= 0.001f) ? (visor_layout[i].x0 - 0.018f) : visor_layout[i].x0;
-				rect[1] = (visor_layout[i].y0 <= 0.001f) ? (visor_layout[i].y0 - 0.018f) : visor_layout[i].y0;
-				rect[2] = (visor_layout[i].x1 >= 0.999f) ? (visor_layout[i].x1 + 0.018f) : visor_layout[i].x1;
-				rect[3] = (visor_layout[i].y1 >= 0.999f) ? (visor_layout[i].y1 + 0.018f) : visor_layout[i].y1;
-				fx[0] = params->visor_sway[0] * sway_mul + params->visor_sway[2] * bob_mul;
-				fx[1] = params->visor_sway[1] * sway_mul + params->visor_sway[3] * bob_mul;
+				rect[0] = visor_layout[i].x0;
+				rect[1] = visor_layout[i].y0;
+				rect[2] = visor_layout[i].x1;
+				rect[3] = visor_layout[i].y1;
+				fx[0] = 0.0f;
+				fx[1] = 0.0f;
 				fx[2] = (i >= 8 && i <= 11) ? 0.004f : (i >= 4 && i <= 7) ? 0.0025f : 0.0f;
 				fx[3] = (i >= 4 && i <= 7) ? params->time_sec : 0.0f;
 				texture_bind(0, visor_textures[i]);

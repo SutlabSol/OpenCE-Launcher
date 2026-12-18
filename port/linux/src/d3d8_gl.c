@@ -790,6 +790,10 @@ struct program_entry
 	/* the lights of a draw lit for each pixel (XGPU_MODEL_LIGHT_COUNT), and
 	constants_serial at their last upload */
 	GLint model_lights;
+#ifndef HALO_GLES
+	GLint spv3_visr_class;
+	float spv3_visr_class_value;
+#endif
 #ifndef HALO_ANDROID
 	GLint plasma_model_slots;
 	unsigned int uploaded_plasma_mask;
@@ -1543,6 +1547,97 @@ struct framebuffer_entry
 
 static struct render_target_entry *render_targets;
 static struct framebuffer_entry *framebuffers;
+
+#ifndef HALO_GLES
+static struct
+{
+	BOOL active;
+	int current_class;
+	GLuint tex;
+	GLuint msaa_rb;
+	GLuint tex_fb;
+	GLuint msaa_fb;
+	GLuint scene_fb;
+	GLuint scene_color;
+	GLuint scene_depth;
+	BOOL scene_renderbuffers;
+	GLuint scene_sample_depth;
+	unsigned long width;
+	unsigned long height;
+	int samples;
+} spv3_visr_mrt;
+
+static void spv3_visr_mrt_dispose(void)
+{
+	if (spv3_visr_mrt.scene_fb)
+		glDeleteFramebuffers(1, &spv3_visr_mrt.scene_fb);
+	if (spv3_visr_mrt.msaa_fb)
+		glDeleteFramebuffers(1, &spv3_visr_mrt.msaa_fb);
+	if (spv3_visr_mrt.tex_fb)
+		glDeleteFramebuffers(1, &spv3_visr_mrt.tex_fb);
+	if (spv3_visr_mrt.msaa_rb)
+		glDeleteRenderbuffers(1, &spv3_visr_mrt.msaa_rb);
+	if (spv3_visr_mrt.tex)
+		glDeleteTextures(1, &spv3_visr_mrt.tex);
+	memset(&spv3_visr_mrt, 0, sizeof(spv3_visr_mrt));
+}
+
+static GLuint spv3_visr_scene_framebuffer(GLuint color, struct xgpu_render_target *depth, int samples)
+{
+	GLuint depth_id = depth ? (samples ? depth->multisample : depth->texture) : 0;
+	GLuint sample_depth = (samples && depth) ? depth->sample_depth : 0;
+	GLuint visr_att = samples ? spv3_visr_mrt.msaa_rb : spv3_visr_mrt.tex;
+	BOOL renderbuffers = samples != 0;
+	GLenum bufs[2];
+
+	if (!color || !visr_att)
+		return 0;
+	if (!spv3_visr_mrt.scene_fb)
+		glGenFramebuffers(1, &spv3_visr_mrt.scene_fb);
+	if (spv3_visr_mrt.scene_color != color || spv3_visr_mrt.scene_depth != depth_id ||
+		spv3_visr_mrt.scene_renderbuffers != renderbuffers ||
+		spv3_visr_mrt.scene_sample_depth != sample_depth)
+	{
+		glBindFramebuffer(GL_FRAMEBUFFER, spv3_visr_mrt.scene_fb);
+		if (renderbuffers)
+		{
+			glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, color);
+			glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_RENDERBUFFER, visr_att);
+			if (sample_depth)
+				glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D_MULTISAMPLE, sample_depth, 0);
+			else if (depth_id)
+				glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depth_id);
+			else
+				glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, 0);
+		}
+		else
+		{
+			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0);
+			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, visr_att, 0);
+			if (depth_id)
+				glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, depth_id, 0);
+			else
+				glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
+		}
+		bufs[0] = GL_COLOR_ATTACHMENT0;
+		bufs[1] = GL_COLOR_ATTACHMENT1;
+		glDrawBuffers(2, bufs);
+		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+		{
+			platform_log("spv3 visr mrt framebuffer incomplete");
+			spv3_visr_mrt.active = FALSE;
+			xgpu_gl_state_invalidate();
+			return 0;
+		}
+		spv3_visr_mrt.scene_color = color;
+		spv3_visr_mrt.scene_depth = depth_id;
+		spv3_visr_mrt.scene_renderbuffers = renderbuffers;
+		spv3_visr_mrt.scene_sample_depth = sample_depth;
+		xgpu_gl_state_invalidate();
+	}
+	return spv3_visr_mrt.scene_fb;
+}
+#endif
 
 static void render_targets_evict(void);
 
@@ -2976,6 +3071,13 @@ static BOOL bind_targets(BOOL *has_depth)
 		render_target_multisample(&depth->target, samples);
 	if (samples)
 	{
+#ifndef HALO_GLES
+		GLuint visr_fb = (spv3_visr_mrt.active && color == render_target_get(&device.back_buffer)) ?
+			spv3_visr_scene_framebuffer(color->target.multisample, depth ? &depth->target : NULL, samples) : 0;
+		if (visr_fb)
+			state_framebuffer(visr_fb);
+		else
+#endif
 		state_framebuffer(multisample_framebuffer(color ? color->target.multisample : 0,
 			depth ? &depth->target : NULL));
 		if (color)
@@ -2986,6 +3088,13 @@ static BOOL bind_targets(BOOL *has_depth)
 	}
 	else
 	{
+#ifndef HALO_GLES
+		GLuint visr_fb = (spv3_visr_mrt.active && color == render_target_get(&device.back_buffer)) ?
+			spv3_visr_scene_framebuffer(color->target.texture, depth ? &depth->target : NULL, 0) : 0;
+		if (visr_fb)
+			state_framebuffer(visr_fb);
+		else
+#endif
 		state_framebuffer(framebuffer_get(color ? color->target.texture : 0, depth ? depth->target.texture : 0));
 		target_samples = 1;
 	}
@@ -3013,6 +3122,19 @@ static BOOL multisample_attach_depth(GLuint renderbuffer, GLuint image)
 		}
 		else
 			glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, renderbuffer);
+	}
+	if (spv3_visr_mrt.scene_fb && spv3_visr_mrt.scene_renderbuffers && spv3_visr_mrt.scene_depth == renderbuffer)
+	{
+		glBindFramebuffer(GL_FRAMEBUFFER, spv3_visr_mrt.scene_fb);
+		if (image)
+		{
+			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D_MULTISAMPLE, image, 0);
+			if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+				return FALSE;
+		}
+		else
+			glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, renderbuffer);
+		spv3_visr_mrt.scene_sample_depth = image;
 	}
 	return TRUE;
 }
@@ -5129,6 +5251,8 @@ static void program_initialize(struct program_entry *entry, BOOL plasma_model, B
 	entry->blend_constant = glGetUniformLocation(entry->program, "blend_constant");
 	entry->model_lights = glGetUniformLocation(entry->program, "model_lights");
 #ifndef HALO_GLES
+	entry->spv3_visr_class = glGetUniformLocation(entry->program, "spv3_visr_class");
+	entry->spv3_visr_class_value = -1.0f;
 	entry->modern_shadow.light = -1;
 	if (modern_shadow) modern_shadow_uniforms_initialize(entry->program, &entry->modern_shadow);
 #endif
@@ -6660,6 +6784,19 @@ static struct program_entry *prepare_draw(BOOL immediate)
 #endif
 #ifndef HALO_GLES
 	if (key.modern_shadow) modern_shadow_bind(&entry->modern_shadow);
+	if (spv3_visr_mrt.active && spv3_visr_mrt.scene_fb && gl_state.framebuffer == spv3_visr_mrt.scene_fb)
+	{
+		float cls_f = (float)spv3_visr_mrt.current_class * 0.25f;
+		BOOL write_visr = (!D3D__RenderState[D3DRS_ALPHABLENDENABLE] && D3D__RenderState[D3DRS_ZWRITEENABLE]);
+
+		if (entry->spv3_visr_class >= 0 && entry->spv3_visr_class_value != cls_f)
+		{
+			glUniform1f(entry->spv3_visr_class, cls_f);
+			entry->spv3_visr_class_value = cls_f;
+		}
+		glDisablei(GL_BLEND, 1);
+		glColorMaski(1, write_visr, GL_FALSE, GL_FALSE, GL_FALSE);
+	}
 #endif
 	/* the lights of a draw lit for each pixel, from the same registers, when
 	any of them changed since the program last had them */
@@ -9125,6 +9262,10 @@ void WINAPI D3DDevice_Clear(DWORD count, CONST D3DRECT *rectangles, DWORD flags,
 		the fog screen clears only alpha, leaving the picture under the fog */
 		glColorMask((flags & D3DCLEAR_TARGET_R) != 0, (flags & D3DCLEAR_TARGET_G) != 0,
 			(flags & D3DCLEAR_TARGET_B) != 0, (flags & D3DCLEAR_TARGET_A) != 0);
+#ifndef HALO_GLES
+		if (spv3_visr_mrt.active && spv3_visr_mrt.scene_fb && gl_state.framebuffer == spv3_visr_mrt.scene_fb)
+			glColorMaski(1, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+#endif
 		glClearColor(rgba[0], rgba[1], rgba[2], rgba[3]);
 		mask |= GL_COLOR_BUFFER_BIT;
 	}
@@ -9274,8 +9415,103 @@ void halo_screen_tone_map(short x0, short y0, short x1, short y1)
 	xgpu_gl_state_invalidate();
 }
 
+void halo_spv3_visr_capture_begin(int active)
+{
+#ifndef HALO_GLES
+	struct render_target_entry *back;
+	unsigned long w, h;
+	int samples;
+	float zero[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+	spv3_visr_mrt.active = FALSE;
+	spv3_visr_mrt.current_class = 0;
+	if (!active || !device.gl_ready)
+		return;
+	back = render_target_get(&device.back_buffer);
+	if (!back)
+		return;
+	w = back->target.gl_width;
+	h = back->target.gl_height;
+	if (w == 0 || h == 0)
+		return;
+	samples = anti_aliasing() == _anti_aliasing_msaa ? anti_aliasing_samples : 0;
+	if (spv3_visr_mrt.tex && (spv3_visr_mrt.width != w || spv3_visr_mrt.height != h ||
+		spv3_visr_mrt.samples != samples))
+	{
+		spv3_visr_mrt_dispose();
+	}
+	if (!spv3_visr_mrt.tex)
+	{
+		GLenum att = GL_COLOR_ATTACHMENT0;
+
+		glGenTextures(1, &spv3_visr_mrt.tex);
+		glBindTexture(GL_TEXTURE_2D, spv3_visr_mrt.tex);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, (GLsizei)w, (GLsizei)h, 0, GL_RED, GL_UNSIGNED_BYTE, NULL);
+		glGenFramebuffers(1, &spv3_visr_mrt.tex_fb);
+		glBindFramebuffer(GL_FRAMEBUFFER, spv3_visr_mrt.tex_fb);
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, spv3_visr_mrt.tex, 0);
+		glDrawBuffers(1, &att);
+		if (samples > 0)
+		{
+			glGenRenderbuffers(1, &spv3_visr_mrt.msaa_rb);
+			glBindRenderbuffer(GL_RENDERBUFFER, spv3_visr_mrt.msaa_rb);
+			glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_R8, (GLsizei)w, (GLsizei)h);
+			glGenFramebuffers(1, &spv3_visr_mrt.msaa_fb);
+			glBindFramebuffer(GL_FRAMEBUFFER, spv3_visr_mrt.msaa_fb);
+			glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, spv3_visr_mrt.msaa_rb);
+			glDrawBuffers(1, &att);
+		}
+		spv3_visr_mrt.width = w;
+		spv3_visr_mrt.height = h;
+		spv3_visr_mrt.samples = samples;
+		xgpu_gl_state_invalidate();
+	}
+	glDisable(GL_SCISSOR_TEST);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	if (samples > 0 && spv3_visr_mrt.msaa_fb)
+	{
+		glBindFramebuffer(GL_FRAMEBUFFER, spv3_visr_mrt.msaa_fb);
+		glClearBufferfv(GL_COLOR, 0, zero);
+	}
+	if (spv3_visr_mrt.tex_fb)
+	{
+		glBindFramebuffer(GL_FRAMEBUFFER, spv3_visr_mrt.tex_fb);
+		glClearBufferfv(GL_COLOR, 0, zero);
+	}
+	spv3_visr_mrt.active = TRUE;
+	xgpu_gl_state_invalidate();
+#else
+	(void)active;
+#endif
+}
+
+void halo_spv3_visr_set_object_class(int class_id)
+{
+#ifndef HALO_GLES
+	if (!spv3_visr_mrt.active)
+		return;
+	if (class_id < 0 || class_id > 4)
+		class_id = 0;
+	if (spv3_visr_mrt.current_class != class_id)
+	{
+		draw_flush();
+		spv3_visr_mrt.current_class = class_id;
+	}
+#else
+	(void)class_id;
+#endif
+}
+
 void halo_screen_spv3_postprocess_reset(void)
 {
+#ifndef HALO_GLES
+	if (device.gl_ready)
+		spv3_visr_mrt_dispose();
+#endif
 	if (!device.gl_ready)
 		return;
 	xgpu_post_spv3_reset();
@@ -9287,7 +9523,7 @@ void halo_screen_spv3_postprocess(short x0, short y0, short x1, short y1,
 	struct render_target_entry *target;
 	struct render_target_entry *depth;
 	struct xgpu_spv3_post_params local;
-	GLuint source, destination, depth_tex = 0;
+	GLuint source, destination, depth_tex = 0, visr_id_tex = 0;
 	GLuint visor_gl[XGPU_SPV3_VISOR_LAYERS];
 	GLuint aa_icon_gl = 0;
 	GLuint ctn_gl[2] = { 0, 0 };
@@ -9392,11 +9628,29 @@ void halo_screen_spv3_postprocess(short x0, short y0, short x1, short y1,
 		if (ntarget != GL_TEXTURE_2D)
 			noise_gl = 0;
 	}
+#ifndef HALO_GLES
+	glColorMaski(1, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	if (local.visr > 0.001f && spv3_visr_mrt.active && spv3_visr_mrt.tex)
+	{
+		if (spv3_visr_mrt.samples > 0 && spv3_visr_mrt.msaa_fb && spv3_visr_mrt.tex_fb)
+		{
+			glBindFramebuffer(GL_READ_FRAMEBUFFER, spv3_visr_mrt.msaa_fb);
+			glBindFramebuffer(GL_DRAW_FRAMEBUFFER, spv3_visr_mrt.tex_fb);
+			glDisable(GL_SCISSOR_TEST);
+			glBlitFramebuffer(0, 0, (GLint)spv3_visr_mrt.width, (GLint)spv3_visr_mrt.height,
+				0, 0, (GLint)spv3_visr_mrt.width, (GLint)spv3_visr_mrt.height,
+				GL_COLOR_BUFFER_BIT, GL_NEAREST);
+		}
+		visr_id_tex = spv3_visr_mrt.tex;
+	}
+	spv3_visr_mrt.active = FALSE;
+	spv3_visr_mrt.current_class = 0;
+#endif
 	render_target_resolve(&target->target);
 	source = framebuffer_get(target->target.texture, 0);
 	destination = target->target.samples ? multisample_framebuffer(target->target.multisample, NULL) : source;
 	if (xgpu_post_spv3(source, target->target.texture, destination, target->target.format,
-		target->target.gl_width, target->target.gl_height, corners, depth_tex, visor_gl,
+		target->target.gl_width, target->target.gl_height, corners, depth_tex, visr_id_tex, visor_gl,
 		aa_icon_gl, ctn_gl, dirt_gl, noise_gl, &local) &&
 		target->target.samples)
 	{

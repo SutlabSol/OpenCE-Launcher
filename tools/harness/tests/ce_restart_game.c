@@ -83,6 +83,8 @@ static void saved_game_file_remember_last_used_multiplayer_variant_directory(cha
 enum { _spv3_list_campaign = 0, _spv3_list_firefight = 1 };
 static int launchpad_is_spv3_theme_active(void) { return 0; }
 static boolean spv3_coop_is_spv3_map(char const *map_name) { (void)map_name; return FALSE; }
+static boolean spv3_coop_is_firefight_map(char const *map_name) { (void)map_name; return FALSE; }
+static void opensauce_reset_spv3_session_globals(void) {}
 static void spv3_maps_scan(void) {}
 static short spv3_maps_display_index(int list_kind, short entry) { (void)list_kind; (void)entry; return NONE; }
 static char const *spv3_maps_level_name(short display_index) { (void)display_index; return NULL; }

@@ -701,6 +701,39 @@ extern boolean custom_edition_cache_tags_loaded(void);
 /* port: port/linux/game/menu_functions.c: a text's colour in place of its
 own (the server browser's pings) */
 boolean pc_menu_text_color(struct widget_instance *widget, real_argb_color *color);
+extern boolean pc_menu_widget_is_spv3_pill_button(long definition_index);
+
+/* port: subtle dark slate drop-shadow under bright SPV3 menu strings */
+static void ui_widget_spv3_draw_unicode_shadow(
+	rectangle2d const *bounds,
+	rectangle2d const *clip,
+	real_argb_color const *color,
+	wchar_t const *text)
+{
+	if (launchpad_is_spv3_theme_active() &&
+		(color->red + color->green + color->blue) > 1.35f)
+	{
+		rectangle2d shadow_bounds = *bounds;
+		rectangle2d shadow_clip = *clip;
+		real_argb_color shadow_color;
+
+		shadow_bounds.x0++;
+		shadow_bounds.y0++;
+		shadow_bounds.x1++;
+		shadow_bounds.y1++;
+		shadow_clip.x0++;
+		shadow_clip.y0++;
+		shadow_clip.x1++;
+		shadow_clip.y1++;
+		shadow_color.alpha = color->alpha * 0.72f;
+		shadow_color.red = 0.05f;
+		shadow_color.green = 0.09f;
+		shadow_color.blue = 0.14f;
+		draw_string_set_color(&shadow_color);
+		rasterizer_draw_unicode_string(&shadow_bounds, &shadow_clip, NULL, 0, text);
+		draw_string_set_color(color);
+	}
+}
 
 /* ---------- constants */
 
@@ -5879,7 +5912,11 @@ static void widget_instance_render_text_box(
 	if (string_has_icons_to_draw(*text))
 		draw_string_and_hack_in_icons(&bounds, &clip, NULL, 0, *text, FALSE);
 	else
+	{
+		/* port: crisp shadow over bright SPV3 menu bokeh */
+		ui_widget_spv3_draw_unicode_shadow(&bounds, &clip, &color, *text);
 		rasterizer_draw_unicode_string(&bounds, &clip, NULL, 0, *text);
+	}
 
 	return;
 }
@@ -6093,6 +6130,8 @@ static void widget_instance_render_spinner_list(
 				}
 				bounds.x0 += arrow_inset;
 				bounds.x1 -= arrow_inset;
+				/* port: allow SPV3 theme to contrast spinner text on white focused bars */
+				pc_menu_text_color(widget, &color);
 				color.alpha = text_alpha_modifier * color_alpha;
 				if (TEST_FLAG(
 						definition->text_box_flags,
@@ -6109,6 +6148,7 @@ static void widget_instance_render_spinner_list(
 					definition->justification,
 					0,
 					&color);
+				ui_widget_spv3_draw_unicode_shadow(&bounds, &clip, &color, item_text);
 				rasterizer_draw_unicode_string(&bounds, &clip, NULL, 0, item_text);
 			}
 		}
@@ -7952,8 +7992,10 @@ static void widget_instance_render_recursive(
 			rectangle2d texels = bounds;
 			short frame_x, frame_y, frame_width, frame_height;
 			boolean shown = TRUE;
-			boolean stretched = custom_edition_picture &&
-				custom_edition_maps_campaign_level(widget->animation.current_frame_index) == NONE;
+			boolean stretched = (custom_edition_picture &&
+				custom_edition_maps_campaign_level(widget->animation.current_frame_index) == NONE) ||
+				(launchpad_is_spv3_theme_active() &&
+					pc_menu_widget_is_spv3_pill_button(widget->definition_tag_index));
 
 			/* port: MCC art fits and clips to this style's authored thumbnail
 			 * rectangle; only the MCC module decodes or owns its texture. */
@@ -8422,7 +8464,8 @@ static void column_list_update(
 	boolean own_list = custom_edition_menu_widget(widget) && (scroll_list ||
 		!strcmp(widget->name, "gametype_select_list") ||
 		!strcmp(widget->name, "gamepad_avail_list") ||
-		!strcmp(widget->name, "gamepad_used_list"));
+		!strcmp(widget->name, "gamepad_used_list") ||
+		!strcmp(widget->name, "spv3_skulls_list"));
 
 	if (own_list && focused && focused->name && !strncmp(focused->name, "list_item_", 10) &&
 		!(scroll_list && (!strcmp(focused->name, "list_item_0") || !strcmp(focused->name, "list_item_10"))))

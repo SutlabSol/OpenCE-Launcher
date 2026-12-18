@@ -82,9 +82,12 @@ enum
 	_game_connection_local = 0,
 	_game_connection_network_client = 1,
 	_game_connection_network_server = 2,
+	_object_mask_biped = 1 << 0,
 	_object_mask_scenery = 1 << 6,
-	_object_connected_to_map_bit = 0,
+	_object_invisible_bit = 0,
 	_object_outside_of_map_bit = 1,
+	_object_connected_to_map_bit = 2,
+	_object_dead_bit = 2,
 };
 
 struct object_datum
@@ -93,12 +96,30 @@ struct object_datum
 	struct
 	{
 		unsigned long flags;
+		unsigned long damage_flags;
 		long parent_object_index;
 		real_point3d position;
 		real_vector3d forward;
 		real_vector3d up;
 		real_point3d bounding_sphere_center;
 	} object;
+};
+
+struct location
+{
+	long leaf_index;
+	short cluster_index;
+	word bonus;
+};
+
+struct rendered_cluster
+{
+	short cluster_index;
+};
+
+struct player_datum
+{
+	long dead_unit_index;
 };
 
 struct object_iterator
@@ -113,7 +134,23 @@ static struct spv3_swaying_plant spv3_plant_pool[SPV3_PLANT_MAX];
 static boolean spv3_world_physics_enabled = TRUE;
 static boolean spv3_ragdoll_rendering = TRUE;
 static short spv3_ragdoll_last_bsp = NONE;
+static short spv3_prop_watchdog_cursor = 0;
 static real global_gravity = 0.0035651792f;
+
+static struct
+{
+	long local_player_index;
+	short cluster_index;
+	long rendered_cluster_count;
+	long frustum;
+} render = { 0, 0, 1, 0 };
+
+static struct rendered_cluster mock_rendered_clusters[8] = { { 0 } };
+static struct player_datum mock_local_player = { NONE };
+static long mock_local_player_index = NONE;
+static short mock_point_cluster = 0;
+static boolean mock_frustum_visible = TRUE;
+static unsigned long mock_marked_bits = 0;
 
 static short mock_connection = _game_connection_local;
 static boolean mock_in_progress = TRUE;
@@ -128,6 +165,8 @@ static real_point3d mock_last_set_pos;
 static real_vector3d mock_last_set_fwd;
 static real_vector3d mock_last_set_up;
 static int mock_acquire_calls = 0;
+static boolean mock_ground_floor_enabled = TRUE;
+static real mock_ground_floor_z = 0.0f;
 
 static short game_connection(void) { return mock_connection; }
 static boolean game_in_progress(void) { return mock_in_progress; }
@@ -135,11 +174,30 @@ static void *global_structure_bsp_get(void) { return mock_has_bsp ? (void *)1 : 
 static short global_structure_bsp_index_get(void) { return mock_bsp_idx; }
 static boolean spv3_physics_mode_active(void) { return mock_physics_active; }
 static void spv3_ragdoll_sync_config(boolean *out_enabled) { if (out_enabled) *out_enabled = TRUE; }
+static long local_player_get_player_index(long lpi) { (void)lpi; return mock_local_player_index; }
+static struct player_datum *player_get(long pi) { (void)pi; return &mock_local_player; }
+static short render_frustum_sphere_visible(long const *fr, real_point3d const *c, real r)
+{
+	(void)fr; (void)c; (void)r;
+	return mock_frustum_visible ? 1 : 0;
+}
+static void scenario_location_from_point(struct location *loc, real_point3d const *pt)
+{
+	(void)pt;
+	loc->leaf_index = 0;
+	loc->cluster_index = mock_point_cluster;
+	loc->bonus = 0;
+}
+static struct rendered_cluster *rendered_cluster_get(long rc)
+{
+	return &mock_rendered_clusters[rc];
+}
 static void spv3_ragdoll_reset(void)
 {
 	memset(spv3_ragdoll_pool, 0, sizeof(spv3_ragdoll_pool));
 	memset(spv3_loose_prop_pool, 0, sizeof(spv3_loose_prop_pool));
 	memset(spv3_plant_pool, 0, sizeof(spv3_plant_pool));
+	spv3_prop_watchdog_cursor = 0;
 }
 static struct object_datum *object_try_and_get(long idx)
 {
@@ -201,7 +259,28 @@ static struct spv3_loose_prop *spv3_loose_prop_acquire(long idx, struct object_d
 	mock_acquire_calls++;
 	return NULL;
 }
+static boolean spv3_prop_candidate_world_aabb(
+	long idx,
+	struct object_datum const *obj,
+	real_point3d *out_com,
+	real_vector3d *out_ext)
+{
+	(void)idx;
+	if (!obj || !out_com || !out_ext)
+		return FALSE;
+	*out_com = obj->object.position;
+	out_com->z += 0.30f;
+	out_ext->i = 0.40f; out_ext->j = 0.40f; out_ext->k = 0.30f;
+	return TRUE;
+}
 static boolean spv3_prop_engine_collide(
+	void *ctx,
+	long ignore_object_index,
+	real_point3d const *start,
+	real_vector3d const *delta,
+	real_point3d *hit_point,
+	real_vector3d *hit_normal);
+static boolean spv3_prop_ground_collide(
 	void *ctx,
 	long ignore_object_index,
 	real_point3d const *start,
@@ -211,7 +290,7 @@ static boolean spv3_prop_engine_collide(
 
 #include "under_test.inc"
 
-static boolean spv3_prop_engine_collide(
+static boolean spv3_prop_ground_collide(
 	void *ctx,
 	long ignore_object_index,
 	real_point3d const *start,
@@ -220,28 +299,42 @@ static boolean spv3_prop_engine_collide(
 	real_vector3d *hit_normal)
 {
 	real end_z;
+	real fz = mock_ground_floor_z;
 	(void)ctx;
 	(void)ignore_object_index;
+	if (!mock_ground_floor_enabled)
+		return FALSE;
 	end_z = start->z + delta->k;
-	if (start->z >= 0.0f && end_z <= 0.0f && delta->k < -1.0e-6f)
+	if (start->z >= fz && end_z <= fz && delta->k < -1.0e-6f)
 	{
-		real t = -start->z / delta->k;
+		real t = (fz - start->z) / delta->k;
 		t = PIN(t, 0.0f, 1.0f);
 		hit_point->x = start->x + delta->i * t;
 		hit_point->y = start->y + delta->j * t;
-		hit_point->z = 0.0f;
+		hit_point->z = fz;
 		hit_normal->i = 0.0f; hit_normal->j = 0.0f; hit_normal->k = 1.0f;
 		return TRUE;
 	}
-	if (start->z < 0.0f && end_z <= 0.0f)
+	if (start->z < fz && end_z <= fz)
 	{
 		hit_point->x = start->x;
 		hit_point->y = start->y;
-		hit_point->z = 0.0f;
+		hit_point->z = fz;
 		hit_normal->i = 0.0f; hit_normal->j = 0.0f; hit_normal->k = 1.0f;
 		return TRUE;
 	}
 	return FALSE;
+}
+
+static boolean spv3_prop_engine_collide(
+	void *ctx,
+	long ignore_object_index,
+	real_point3d const *start,
+	real_vector3d const *delta,
+	real_point3d *hit_point,
+	real_vector3d *hit_normal)
+{
+	return spv3_prop_ground_collide(ctx, ignore_object_index, start, delta, hit_point, hit_normal);
 }
 
 static boolean slope45_collide(
@@ -882,7 +975,7 @@ static int test_scenery_coop_client_and_stack_wake(void)
 {
 	real_point3d low_pos = { 0.0f, 0.0f, 0.0f };
 	real_point3d high_pos = { 0.05f, 0.0f, 0.60f };
-	real_point3d side_pos = { 3.0f, 0.0f, 0.60f };
+	real_point3d side_pos = { 3.0f, 0.0f, 0.0f };
 	real_point3d item_pos = { 1.0f, 1.0f, 0.5f };
 	real_point3d center = { 0.0f, 0.0f, 0.0f };
 	real rad = 0.1f;
@@ -1182,6 +1275,227 @@ static int test_nan_safety(void)
 	return 0;
 }
 
+static boolean test_unmarked(long object_index)
+{
+	if (object_index < 0 || object_index >= 32)
+		return FALSE;
+	return (mock_marked_bits & (1u << object_index)) == 0;
+}
+
+static boolean test_mark(long object_index)
+{
+	if (object_index < 0 || object_index >= 32)
+		return FALSE;
+	mock_marked_bits |= (1u << object_index);
+	return TRUE;
+}
+
+static boolean dynamic_actor_only_collide(
+	void *ctx,
+	long ignore_object_index,
+	real_point3d const *start,
+	real_vector3d const *delta,
+	real_point3d *hit_point,
+	real_vector3d *hit_normal)
+{
+	(void)ctx;
+	(void)ignore_object_index;
+	if (start->z > 0.5f && start->z + delta->k <= 0.8f)
+	{
+		hit_point->x = start->x;
+		hit_point->y = start->y;
+		hit_point->z = 0.8f;
+		hit_normal->i = 0.60f;
+		hit_normal->j = 0.0f;
+		hit_normal->k = 0.80f;
+		return TRUE;
+	}
+	return FALSE;
+}
+
+static boolean air_floor_false_collide(
+	void *ctx,
+	long ignore_object_index,
+	real_point3d const *start,
+	real_vector3d const *delta,
+	real_point3d *hit_point,
+	real_vector3d *hit_normal)
+{
+	(void)ctx; (void)ignore_object_index; (void)start; (void)delta;
+	(void)hit_point; (void)hit_normal;
+	return FALSE;
+}
+
+static int test_scenery_antifreeze_and_eviction(void)
+{
+	struct spv3_loose_prop crate;
+	short i;
+	short slot;
+
+	/* 1. Swept dynamic actor impact (k > 0.35) must NEVER latch grounded when ground_fn sees open air */
+	memset(&crate, 0, sizeof(crate));
+	crate.active = TRUE;
+	crate.awake = TRUE;
+	crate.grounded = FALSE;
+	crate.object_index = 1;
+	crate.node_count = 1;
+	crate.mass_kg = 25.0f;
+	crate.local_center.z = 0.30f;
+	crate.half_extents.i = 0.30f;
+	crate.half_extents.j = 0.30f;
+	crate.half_extents.k = 0.30f;
+	crate.radius = 0.30f;
+	crate.pos.z = 0.90f;
+	crate.init_pos = crate.pos;
+	crate.rot.forward.i = 1.0f; crate.rot.left.j = 1.0f; crate.rot.up.k = 1.0f;
+	crate.init_rot = crate.rot;
+	crate.vel.k = -2.0f;
+
+	spv3_prop_solve_step_ex(&crate, SPV3_RAGDOLL_FIXED_DT, 3.20866f,
+		dynamic_actor_only_collide, NULL, air_floor_false_collide);
+	if (crate.grounded || !crate.awake)
+	{
+		fprintf(stderr, "FAIL swept dynamic impact latched grounded mid-air (grounded=%d awake=%d)\n",
+			(int)crate.grounded, (int)crate.awake);
+		return 1;
+	}
+
+	/* 2. Pool eviction protection: never evict awake or !grounded scenery props */
+	spv3_ragdoll_reset();
+	for (i = 0; i < SPV3_LOOSE_PROP_MAX; i++)
+	{
+		spv3_loose_prop_pool[i].active = TRUE;
+		spv3_loose_prop_pool[i].is_item = FALSE;
+		spv3_loose_prop_pool[i].awake = TRUE;
+		spv3_loose_prop_pool[i].grounded = FALSE;
+	}
+	if (spv3_loose_prop_select_eviction_slot() != NONE)
+	{
+		fprintf(stderr, "FAIL eviction picked an airborne/awake scenery prop\n");
+		return 1;
+	}
+	/* Sleeping !grounded scenery must also NEVER be evicted */
+	spv3_loose_prop_pool[5].awake = FALSE;
+	spv3_loose_prop_pool[5].grounded = FALSE;
+	if (spv3_loose_prop_select_eviction_slot() != NONE)
+	{
+		fprintf(stderr, "FAIL eviction picked a sleeping airborne scenery prop\n");
+		return 1;
+	}
+	/* Sleeping grounded scenery is evictable, but sleeping item takes priority */
+	spv3_loose_prop_pool[10].awake = FALSE;
+	spv3_loose_prop_pool[10].grounded = TRUE;
+	spv3_loose_prop_pool[20].is_item = TRUE;
+	spv3_loose_prop_pool[20].awake = FALSE;
+	slot = spv3_loose_prop_select_eviction_slot();
+	if (slot != 20)
+	{
+		fprintf(stderr, "FAIL expected sleeping item slot 20, got %d\n", (int)slot);
+		return 1;
+	}
+
+	/* 3. Sleeping-prop round-robin watchdog wakes displaced sleeping prop when floor disappears */
+	reset_scenery_fixture();
+	mock_ground_floor_enabled = FALSE;
+	mock_ground_floor_z = -2.0f;
+	{
+		real_point3d high_start = { 0.0f, 0.0f, 1.5f };
+		init_mock_scenery_object(0, high_start);
+		spv3_loose_prop_pool[3] = crate;
+		spv3_loose_prop_pool[3].active = TRUE;
+		spv3_loose_prop_pool[3].awake = FALSE;
+		spv3_loose_prop_pool[3].grounded = TRUE;
+		spv3_loose_prop_pool[3].is_item = FALSE;
+		spv3_loose_prop_pool[3].object_index = 0;
+		spv3_loose_prop_pool[3].definition_index = 42;
+		spv3_loose_prop_pool[3].pos = high_start;
+		spv3_loose_prop_pool[3].init_pos = high_start;
+		spv3_loose_prop_pool[3].vel.k = 0.0f;
+	}
+	spv3_ragdoll_scenery_tick();
+	if (!spv3_loose_prop_pool[3].awake || spv3_loose_prop_pool[3].grounded)
+	{
+		fprintf(stderr, "FAIL sleeping watchdog did not wake unsupported crate (awake=%d grounded=%d)\n",
+			(int)spv3_loose_prop_pool[3].awake, (int)spv3_loose_prop_pool[3].grounded);
+		mock_ground_floor_enabled = TRUE;
+		mock_ground_floor_z = 0.0f;
+		return 1;
+	}
+	mock_ground_floor_enabled = TRUE;
+	mock_ground_floor_z = 0.0f;
+	for (i = 0; i < 240 && spv3_loose_prop_pool[3].awake; i++)
+		spv3_ragdoll_scenery_tick();
+	if (spv3_loose_prop_pool[3].awake || !spv3_loose_prop_pool[3].grounded ||
+		!assert_near(spv3_loose_prop_pool[3].pos.z, 0.0f, 0.02f, "watchdog woke & landed crate at z=0"))
+		return 1;
+	return 0;
+}
+
+static int test_ragdoll_cross_cluster_visibility(void)
+{
+	long rendered[16];
+	short count = 0;
+
+	spv3_ragdoll_reset();
+	memset(mock_objects, 0, sizeof(mock_objects));
+	memset(mock_object_present, 0, sizeof(mock_object_present));
+	mock_marked_bits = 0;
+	mock_physics_active = TRUE;
+	mock_frustum_visible = TRUE;
+	mock_local_player_index = 0;
+	mock_local_player.dead_unit_index = 2;
+
+	/* Object 1: dead ragdoll whose bounds moved to rendered cluster 4 */
+	mock_object_present[1] = TRUE;
+	mock_objects[1].definition_index = 77;
+	mock_objects[1].object.damage_flags = FLAG(_object_dead_bit);
+	mock_objects[1].object.parent_object_index = NONE;
+	spv3_ragdoll_pool[0].active = TRUE;
+	spv3_ragdoll_pool[0].object_index = 1;
+	spv3_ragdoll_pool[0].definition_index = 77;
+	spv3_ragdoll_pool[0].bounds_center.x = 5.0f;
+	spv3_ragdoll_pool[0].bounds_radius = 0.8f;
+
+	render.cluster_index = 0;
+	render.rendered_cluster_count = 2;
+	mock_rendered_clusters[0].cluster_index = 0;
+	mock_rendered_clusters[1].cluster_index = 4;
+	mock_point_cluster = 4;
+
+	count = spv3_ragdoll_include_rendered_objects(rendered, 0, 16, test_unmarked, test_mark);
+	if (count != 1 || rendered[0] != 1)
+	{
+		fprintf(stderr, "FAIL moved ragdoll in visible cluster 4 not included (count=%d)\n", (int)count);
+		return 1;
+	}
+	/* Second call must not duplicate already-marked object */
+	count = spv3_ragdoll_include_rendered_objects(rendered, count, 16, test_unmarked, test_mark);
+	if (count != 1)
+	{
+		fprintf(stderr, "FAIL unmarked check duplicated ragdoll\n");
+		return 1;
+	}
+	/* Non-visible cluster is excluded for non-local dead units, EXCEPT local player's dead_unit_index in frustum */
+	mock_marked_bits = 0;
+	mock_point_cluster = 9;
+	count = spv3_ragdoll_include_rendered_objects(rendered, 0, 16, test_unmarked, test_mark);
+	if (count != 0)
+	{
+		fprintf(stderr, "FAIL non-visible cluster 9 included for remote ragdoll\n");
+		return 1;
+	}
+	spv3_ragdoll_pool[0].object_index = 2;
+	mock_object_present[2] = TRUE;
+	mock_objects[2] = mock_objects[1];
+	count = spv3_ragdoll_include_rendered_objects(rendered, 0, 16, test_unmarked, test_mark);
+	if (count != 1 || rendered[0] != 2)
+	{
+		fprintf(stderr, "FAIL local dead unit ragdoll not kept visible inside camera frustum\n");
+		return 1;
+	}
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	if (argc < 2) {
@@ -1217,6 +1531,12 @@ int main(int argc, char **argv)
 	}
 	if (strcmp(argv[1], "scenery-coop-client-and-stack-wake") == 0) {
 		return test_scenery_coop_client_and_stack_wake();
+	}
+	if (strcmp(argv[1], "scenery-antifreeze-and-eviction") == 0) {
+		return test_scenery_antifreeze_and_eviction();
+	}
+	if (strcmp(argv[1], "ragdoll-cross-cluster-visibility") == 0) {
+		return test_ragdoll_cross_cluster_visibility();
 	}
 	fprintf(stderr, "unknown subtest: %s\n", argv[1]);
 	return 2;

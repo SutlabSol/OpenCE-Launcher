@@ -171,6 +171,9 @@ context has the extension, never required (gl_functions.c). On ES 3.0 and
 	X(glClearStencil) \
 	X(glClear) \
 	X(glColorMask) \
+	X(glColorMaski) \
+	X(glDisablei) \
+	X(glClearBufferfv) \
 	X(glDepthMask) \
 	X(glDepthFunc) \
 	X(glStencilFunc) \
@@ -433,6 +436,9 @@ pointers, sees the declarations without these aliases */
 #define glClearStencil halo_glClearStencil
 #define glClear halo_glClear
 #define glColorMask halo_glColorMask
+#define glColorMaski halo_glColorMaski
+#define glDisablei halo_glDisablei
+#define glClearBufferfv halo_glClearBufferfv
 #define glDepthMask halo_glDepthMask
 #define glDepthFunc halo_glDepthFunc
 #define glStencilFunc halo_glStencilFunc

@@ -39,6 +39,7 @@ SPV3 Campaign Co-op & Firefight Co-op runtime support:
 #include "scenario/scenario_definitions.h"
 #include "sound/game_sound.h"
 #include "sound/sound_definitions.h"
+#include "tag_files/tag_files.h"
 #include "tag_files/tag_groups.h"
 #include "text/draw_string.h"
 #include "text/font_group.h"
@@ -47,16 +48,20 @@ SPV3 Campaign Co-op & Firefight Co-op runtime support:
 
 #include "cache_subengine.h"
 #include "custom_edition_cache.h"
+#include "launchpad_mode.h"
+#include "mcc_cache.h"
 #include "network_coop.h"
 #include "network_distributed.h"
 #include "opensauce_bsp_sets.h"
 #include "opensauce_hs.h"
 #include "spv3_coop.h"
+#include "spv3_maps.h"
 
 #include <ctype.h>
 #include <string.h>
 
 extern long config_integer(char const *name);
+extern char const *config_string(char const *name);
 
 enum
 {
@@ -205,19 +210,130 @@ boolean spv3_coop_is_spv3_map(char const *map_name)
 	return spv3_has_prefix_ci(map_name, SPV3_LEVEL_NAME_PREFIX);
 }
 
+static boolean spv3_has_suffix_ci(char const *text, char const *suffix)
+{
+	size_t tlen;
+	size_t slen;
+
+	if (!text || !suffix)
+		return FALSE;
+	tlen = strlen(text);
+	slen = strlen(suffix);
+	return tlen >= slen && _stricmp(text + tlen - slen, suffix) == 0;
+}
+
+static boolean spv3_contains_ci(char const *haystack, char const *needle)
+{
+	size_t nlen;
+	size_t i;
+
+	if (!haystack || !needle || !needle[0])
+		return FALSE;
+	nlen = strlen(needle);
+	for (i = 0; haystack[i]; i++)
+	{
+		if (_strnicmp(haystack + i, needle, nlen) == 0)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+static boolean spv3_bare_name_looks_firefight(char const *bare)
+{
+	static char const *const ff_prefixes[] = {
+		"spv3_engine_", "spv3_rockslide_", "spv3_covieship_",
+		"spv3_lobby_", "spv3_swamptower_", "spv3_tower_",
+		"spv3_keyes_", "spv3_beach_"
+	};
+	static char const *const ff_suffixes[] = {
+		"_spartan", "_flood", "_covenant", "_elite"
+	};
+	size_t i;
+
+	if (!bare || !bare[0])
+		return FALSE;
+	for (i = 0; i < NUMBEROF(ff_prefixes); i++)
+	{
+		if (spv3_has_prefix_ci(bare, ff_prefixes[i]))
+			return TRUE;
+	}
+	if (spv3_has_prefix_ci(bare, "spv3_"))
+	{
+		for (i = 0; i < NUMBEROF(ff_suffixes); i++)
+		{
+			if (spv3_has_suffix_ci(bare, ff_suffixes[i]))
+				return TRUE;
+		}
+	}
+	return spv3_contains_ci(bare, "firefight") || spv3_contains_ci(bare, "_ff_");
+}
+
 boolean spv3_coop_is_firefight_map(char const *map_name)
 {
+	char const *raw_arg = map_name;
 	char const *bare;
 
 	map_name = spv3_effective_map_name(map_name);
 	if (!spv3_coop_is_spv3_map(map_name))
 		return FALSE;
+	if (raw_arg == NULL && global_scenario_try_and_get() != NULL && global_scenario_index != NONE)
+	{
+		char const *scnr_name = tag_get_name(global_scenario_index);
+		if (spv3_yelo_scnr_path_is_firefight(scnr_name))
+			return TRUE;
+	}
 	bare = spv3_bare_level_name(map_name);
-	return spv3_has_prefix_ci(bare, "spv3_engine_") ||
-		spv3_has_prefix_ci(bare, "spv3_rockslide_") ||
-		spv3_has_prefix_ci(bare, "spv3_covieship_") ||
-		spv3_has_prefix_ci(bare, "spv3_lobby_") ||
-		spv3_has_prefix_ci(bare, "spv3_swamptower_");
+	if (spv3_bare_name_looks_firefight(bare))
+		return TRUE;
+	return spv3_maps_is_firefight_level(map_name);
+}
+
+long spv3_coop_firefight_gametype_value(char const *gametype)
+{
+	if (gametype && !_stricmp(gametype, "defense"))
+		return 2L;
+	if (gametype && !_stricmp(gametype, "squad"))
+		return 3L;
+	if (gametype && !_stricmp(gametype, "juggernaut"))
+		return 4L;
+	return 1L;
+}
+
+short spv3_coop_firefight_effects_level(char const *mode, char const *skulls)
+{
+	short mode_base = 4;
+	short variant_off = 0;
+
+	if (skulls && !_stricmp(skulls, "skull_less"))
+	{
+		if (mode && !_stricmp(mode, "blitz"))
+			return 101;
+		if (mode && !_stricmp(mode, "tyrant"))
+			return 103;
+		if (mode && !_stricmp(mode, "endure"))
+			return 104;
+		return 102;
+	}
+	if (mode && !_stricmp(mode, "blitz"))
+		mode_base = 1;
+	else if (mode && !_stricmp(mode, "tyrant"))
+		mode_base = 7;
+	else if (mode && !_stricmp(mode, "endure"))
+		mode_base = 10;
+	if (skulls && !_stricmp(skulls, "pro"))
+		variant_off = 1;
+	else if (skulls && !_stricmp(skulls, "fiesta"))
+		variant_off = 2;
+	return (short)(mode_base + variant_off);
+}
+
+static void spv3_coop_apply_firefight_settings(void)
+{
+	opensauce_local_player_update_rate =
+		spv3_coop_firefight_gametype_value(config_string("spv3.firefight_gametype"));
+	opensauce_rasterizer_effects_level = spv3_coop_firefight_effects_level(
+		config_string("spv3.firefight_mode"),
+		config_string("spv3.firefight_skulls"));
 }
 
 long spv3_coop_firefight_lives(void)
@@ -672,6 +788,8 @@ void spv3_coop_initialize_for_new_map(void)
 		return;
 
 	spv3_coop.is_firefight = spv3_coop_is_firefight_map(NULL) != FALSE;
+	if (spv3_coop.is_firefight && game_connection() == _game_connection_network_server)
+		spv3_coop_apply_firefight_settings();
 	spv3_coop.firefight_max_lives = spv3_coop.is_firefight ? spv3_coop_firefight_lives() : 0;
 	spv3_coop.firefight_lives = spv3_coop.firefight_max_lives;
 	spv3_coop.wipe_grace_ticks = SPV3_WIPE_GRACE_TICKS;
@@ -1807,17 +1925,98 @@ void spv3_coop_hud_draw(short local_player_index)
 
 	{
 		rectangle2d wb = render.camera.window_bounds;
+		rectangle2d vp = render.camera.viewport_bounds;
 		float win_w = (float)(wb.x1 - wb.x0);
 		float win_h = (float)(wb.y1 - wb.y0);
+		real hud_dx = 0.0f;
+		real hud_dy = 0.0f;
 
+		spv3_hud_top_corner_offset_compute(0, &wb, &vp, 1.0f, &hud_dx, &hud_dy);
 		bounds = wb;
-		bounds.x0 = (short)(wb.x0 + (short)(win_w * 0.042f));
-		bounds.y0 = (short)(wb.y0 + (short)(win_h * 0.148f));
+		bounds.x0 = (short)(wb.x0 + (short)(win_w * 0.042f) + (short)hud_dx);
+		bounds.y0 = (short)(wb.y0 + (short)(win_h * 0.148f) + (short)hud_dy);
+		if (bounds.x0 < vp.x0 + 4)
+			bounds.x0 = (short)(vp.x0 + 4);
+		if (bounds.y0 < vp.y0 + 4)
+			bounds.y0 = (short)(vp.y0 + 4);
 		bounds.y1 = (short)(bounds.y0 + height + 8);
 	}
 	draw_string_set_draw_mode(font_index, NONE, 0, 0, &color);
 	rasterizer_text_set_scale(1.0f, 0.0f, 0.0f);
 	rasterizer_draw_unicode_string(&bounds, NULL, NULL, 0, text);
+}
+
+static long spv3_hud_top_corner_depth = 0;
+static long spv3_hud_zoomed_depth = 0;
+
+void spv3_hud_top_corner_scope_begin(void)
+{
+	spv3_hud_top_corner_depth++;
+}
+
+void spv3_hud_top_corner_scope_end(void)
+{
+	if (spv3_hud_top_corner_depth > 0)
+		spv3_hud_top_corner_depth--;
+}
+
+void spv3_hud_zoomed_scope_begin(void)
+{
+	spv3_hud_zoomed_depth++;
+}
+
+void spv3_hud_zoomed_scope_end(void)
+{
+	if (spv3_hud_zoomed_depth > 0)
+		spv3_hud_zoomed_depth--;
+}
+
+void spv3_hud_top_corner_offset_compute(
+	short corner,
+	rectangle2d const *window,
+	rectangle2d const *viewport,
+	real scale,
+	real *out_dx,
+	real *out_dy)
+{
+	short top_gap;
+	short side_gap;
+	short lift_y;
+	short out_x;
+
+	if (out_dx)
+		*out_dx = 0.0f;
+	if (out_dy)
+		*out_dy = 0.0f;
+	if (!window || !viewport || !out_dx || !out_dy || (corner != 0 && corner != 1))
+		return;
+
+	top_gap = (short)(window->y0 - viewport->y0);
+	lift_y = top_gap > 6 ? (short)MIN(28, (int)(top_gap - 6)) : 0;
+	side_gap = (corner == 0) ? (short)(window->x0 - viewport->x0) : (short)(viewport->x1 - window->x1);
+	out_x = side_gap > 8 ? (short)MIN(14, (int)(side_gap - 8)) : 0;
+	*out_dx = (corner == 0 ? -(real)out_x : (real)out_x) * scale;
+	*out_dy = -(real)lift_y * scale;
+}
+
+boolean spv3_hud_top_corner_adjust(
+	short corner,
+	rectangle2d const *window,
+	rectangle2d const *viewport,
+	real scale,
+	real *out_dx,
+	real *out_dy)
+{
+	if (out_dx)
+		*out_dx = 0.0f;
+	if (out_dy)
+		*out_dy = 0.0f;
+	if (spv3_hud_top_corner_depth <= 0 || spv3_hud_zoomed_depth > 0)
+		return FALSE;
+	if (!launchpad_is_spv3_theme_active() || !custom_edition_cache_spv3_loaded() || mcc_cache_tags_loaded())
+		return FALSE;
+	spv3_hud_top_corner_offset_compute(corner, window, viewport, scale, out_dx, out_dy);
+	return (*out_dx != 0.0f || *out_dy != 0.0f);
 }
 
 void spv3_coop_host_tick(void)
@@ -2056,4 +2255,119 @@ void spv3_coop_handle_request(long machine_index, void const *entries, short cou
 		}
 		spv3_coop.last_sync_tick = NONE;
 	}
+}
+
+int spv3_visr_classify_raw(
+	short object_type,
+	short object_team,
+	boolean is_dead,
+	boolean is_local_unit,
+	boolean has_occupant,
+	int occupant_class,
+	int parent_class,
+	short local_team)
+{
+	if (is_local_unit)
+		return 0;
+
+	switch (object_type)
+	{
+	case _object_type_biped:
+		if (is_dead)
+			return 0;
+		if (object_team == NONE)
+			return 3;
+		return game_team_is_enemy(local_team, object_team) ? 2 : 1;
+
+	case _object_type_vehicle:
+		if (has_occupant && occupant_class > 0)
+			return occupant_class;
+		return 3;
+
+	case _object_type_weapon:
+	case _object_type_equipment:
+		if (parent_class >= 0)
+			return parent_class;
+		return 3;
+
+	case _object_type_control:
+		return 4;
+
+	default:
+		return 0;
+	}
+}
+
+static int spv3_visr_classify_object_depth(long object_index, int depth)
+{
+	struct object_datum const *obj;
+	long lp_slot;
+	long local_unit = NONE;
+	short local_team = _game_team_player;
+	boolean is_local = FALSE;
+	boolean is_dead;
+	boolean has_occupant = FALSE;
+	int occupant_class = 0;
+	int parent_class = -1;
+
+	if (object_index == NONE)
+		return 0;
+	obj = object_try_and_get(object_index);
+	if (!obj)
+		return 0;
+
+	lp_slot = local_player_get_player_index(0);
+	if (lp_slot != NONE)
+	{
+		struct player_datum const *p = player_get(lp_slot);
+		if (p)
+		{
+			local_unit = p->unit_index;
+			local_team = p->team_index;
+		}
+	}
+	is_local = (local_unit != NONE && object_index == local_unit);
+	is_dead = TEST_FLAG(obj->object.damage_flags, _object_dead_bit) != 0;
+
+	if (obj->object.type == _object_type_vehicle)
+	{
+		struct unit_datum const *u = (struct unit_datum const *)obj;
+		if (u->unit.driver_object_index != NONE)
+		{
+			has_occupant = TRUE;
+			if (depth == 0)
+				occupant_class = spv3_visr_classify_object_depth(u->unit.driver_object_index, 1);
+		}
+		else if (u->unit.gunner_object_index != NONE)
+		{
+			has_occupant = TRUE;
+			if (depth == 0)
+				occupant_class = spv3_visr_classify_object_depth(u->unit.gunner_object_index, 1);
+		}
+		else if (obj->object.owner_team_index != NONE)
+		{
+			has_occupant = TRUE;
+			occupant_class = game_team_is_enemy(local_team, obj->object.owner_team_index) ? 2 : 1;
+		}
+	}
+	else if ((obj->object.type == _object_type_weapon || obj->object.type == _object_type_equipment) &&
+		obj->object.parent_object_index != NONE && depth == 0)
+	{
+		parent_class = spv3_visr_classify_object_depth(obj->object.parent_object_index, 1);
+	}
+
+	return spv3_visr_classify_raw(
+		obj->object.type,
+		obj->object.owner_team_index,
+		is_dead,
+		is_local,
+		has_occupant,
+		occupant_class,
+		parent_class,
+		local_team);
+}
+
+int spv3_visr_classify_object(long object_index)
+{
+	return spv3_visr_classify_object_depth(object_index, 0);
 }

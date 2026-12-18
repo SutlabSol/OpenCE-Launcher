@@ -87,7 +87,10 @@ def _extract_under_test() -> str:
         function(ragdoll_c, "spv3_prop_is_stacked_above"),
         function(ragdoll_c, "spv3_prop_rebuild_matrices"),
         function(ragdoll_c, "spv3_prop_apply_blast"),
+        function(ragdoll_c, "spv3_prop_solve_step_ex"),
         function(ragdoll_c, "spv3_prop_solve_step"),
+        function(ragdoll_c, "spv3_prop_check_static_ground"),
+        function(ragdoll_c, "spv3_loose_prop_select_eviction_slot"),
         function(ragdoll_c, "spv3_scenery_physics_authoritative"),
         function(ragdoll_c, "spv3_ragdoll_find_slot"),
         function(ragdoll_c, "spv3_loose_prop_find_slot"),
@@ -97,6 +100,7 @@ def _extract_under_test() -> str:
         function(ragdoll_c, "spv3_ragdoll_scenery_tick"),
         function(ragdoll_c, "spv3_ragdoll_node_matrices"),
         function(ragdoll_c, "spv3_ragdoll_adjust_bounding_sphere"),
+        function(ragdoll_c, "spv3_ragdoll_include_rendered_objects"),
         function(ragdoll_c, "spv3_ragdoll_rebuild_matrices"),
         function(ragdoll_c, "spv3_ragdoll_solve_body"),
         function(tr_c, "opensauce_transform_fix_should_release"),
@@ -157,6 +161,14 @@ def test_goal8_c_scenery_coop_client_and_stack_wake() -> None:
     _assert_case("scenery-coop-client-and-stack-wake")
 
 
+def test_goal8_c_scenery_antifreeze_and_eviction() -> None:
+    _assert_case("scenery-antifreeze-and-eviction")
+
+
+def test_goal8_c_ragdoll_cross_cluster_visibility() -> None:
+    _assert_case("ragdoll-cross-cluster-visibility")
+
+
 def test_goal8_wiring_and_isolation_guards() -> None:
     ragdoll_c = read("port/linux/game/spv3_ragdolls.c")
     subengine_c = read("port/linux/game/cache_subengine.c")
@@ -188,6 +200,12 @@ def test_goal8_wiring_and_isolation_guards() -> None:
     assert "os_transform_rule_count <= 0" in tr_c
     assert "OS_TRANSFORM_STUCK_MAX_TICKS" in tr_c
 
+    assert "spv3_prop_ground_collide" in ragdoll_c
+    assert "spv3_ragdoll_include_rendered_objects" in read("source/render/render_objects.c")
+    assert "spv3_ragdoll_adjust_bounding_sphere" in read("source/camera/dead_camera.c")
+    menu_tags_c = read("port/linux/game/menu_tags.c")
+    assert "ui_patch_escape_to_widget" in menu_tags_c
+    assert "xbox_quit_only" in menu_tags_c
     assert "launchpad_art_clear_xbox_sources" in art_c
     clear_body = function(art_c, "launchpad_art_clear_cached_sources")
     assert "LP_CARD_XBOX" not in clear_body and "LP_CARD_OPENCE" not in clear_body

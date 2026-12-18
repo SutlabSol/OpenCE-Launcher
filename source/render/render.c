@@ -108,6 +108,8 @@ symbols in this file:
 extern void halo_screen_spv3_postprocess(short x0, short y0, short x1, short y1,
 	struct xgpu_spv3_post_params const *params);
 extern void halo_screen_spv3_postprocess_reset(void);
+/* port: SPV3 MRT R8 class capture for team-colored VISR */
+extern void halo_spv3_visr_capture_begin(int active);
 /* port: source/render/render_sky.c */
 extern boolean render_sky_sun(short sky_index, real_vector3d *direction, real_rgb_color *color, real *power);
 
@@ -485,6 +487,8 @@ static void render_window(
 
 	if (!bink_playback_in_progress())
 	{
+		/* port: capture SPV3 entity class IDs for team-colored VISR only on the primary view when VISR is active */
+		halo_spv3_visr_capture_begin(rasterizer_target == _render_target_primary && opensauce_hs_visr_active());
 		build_sprite_prepare_for_window();
 		render_sky();
 		first_person_weapon_render_update();
@@ -764,10 +768,11 @@ static void render_window(
 							if (sw->bob_phase > 62.831853f)
 								sw->bob_phase = (float)fmod((double)sw->bob_phase, 6.283185307179586);
 							vz_dip = PIN(vz_dip, -0.01f, 0.01f);
-							pp_params.visor_sway[0] = sw->sway_x;
-							pp_params.visor_sway[1] = sw->sway_y;
-							pp_params.visor_sway[2] = (float)cos((double)sw->bob_phase) * walk_amp * 0.020f;
-							pp_params.visor_sway[3] = (float)sin((double)(sw->bob_phase * 2.0f)) * walk_amp * 0.025f + vz_dip;
+							/* port: lock SPV3 helmet visor overlay flush to the viewport (matches official SPV3.4) */
+							pp_params.visor_sway[0] = 0.0f;
+							pp_params.visor_sway[1] = 0.0f;
+							pp_params.visor_sway[2] = 0.0f;
+							pp_params.visor_sway[3] = 0.0f;
 
 							if (pp_params.visor > 0.001f && opensauce_hs_has_visor_bitmaps())
 							{

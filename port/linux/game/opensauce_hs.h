@@ -95,6 +95,9 @@ void opensauce_map_dispose(
 void opensauce_map_reset_for_restart(
 	void);
 
+void opensauce_reset_spv3_session_globals(
+	void);
+
 void opensauce_hs_tick(
 	void);
 
@@ -106,6 +109,21 @@ void opensauce_hs_get_local_postprocess(
 	real *sprint);
 
 void opensauce_hs_sync_spv3_config(
+	void);
+
+long opensauce_spv3_skulls_pack(
+	void);
+
+void opensauce_spv3_skulls_unpack(
+	long mask);
+
+long opensauce_spv3_get_skulls_mask(
+	void);
+
+void opensauce_spv3_set_skulls_mask(
+	long mask);
+
+boolean opensauce_hs_visr_active(
 	void);
 
 void opensauce_hs_get_postprocess_config(

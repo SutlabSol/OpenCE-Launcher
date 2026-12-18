@@ -7,6 +7,7 @@ body weight scaling for SPV3.4 (strictly isolated to SPV3 mode).
 
 #include "cseries.h"
 #include "game/game.h"
+#include "game/players.h"
 #include "interface/ui_widget.h"
 #include "main/main.h"
 #include "math/real_math.h"
@@ -18,6 +19,8 @@ body weight scaling for SPV3.4 (strictly isolated to SPV3 mode).
 #include "physics/collision_bsp_definitions.h"
 #include "physics/collision_model_definitions.h"
 #include "physics/collisions.h"
+#include "render/render.h"
+#include "render/render_cameras_internal.h"
 #include "scenario/scenario.h"
 #include "structures/structure_bsp_definitions.h"
 #include "tag_files/tag_groups.h"
@@ -124,6 +127,7 @@ static boolean spv3_ragdoll_rendering = FALSE;
 static real spv3_ragdoll_last_game_time = -1.0f;
 static real spv3_ragdoll_accum_sec = 0.0f;
 static short spv3_ragdoll_last_bsp = NONE;
+static short spv3_prop_watchdog_cursor = 0;
 static boolean spv3_world_physics_enabled = TRUE;
 static boolean spv3_ragdoll_death_anim_enabled = FALSE;
 
@@ -1228,6 +1232,32 @@ void spv3_ragdoll_solve_body(
 
 	body->age_sec += dt;
 	body->moving_sec += dt;
+	/* Guard against out-of-world ragdoll falls leaving attached armor lights floating alone. */
+	if (body->node_count > 0 &&
+		(!spv3_rd_finite_float(body->pos[0].x) ||
+		 !spv3_rd_finite_float(body->pos[0].y) ||
+		 !spv3_rd_finite_float(body->pos[0].z) ||
+		 body->pos[0].z < body->init_pelvis_z - 30.0f))
+	{
+		for (i = 0; i < body->node_count; i++)
+		{
+			if (spv3_rd_finite_float(old_pos[i].x) &&
+				spv3_rd_finite_float(old_pos[i].y) &&
+				spv3_rd_finite_float(old_pos[i].z))
+			{
+				body->pos[i] = old_pos[i];
+				body->prev_pos[i] = old_pos[i];
+			}
+			else
+			{
+				body->active = FALSE;
+				return;
+			}
+		}
+		body->sleeping = TRUE;
+		spv3_ragdoll_rebuild_matrices(body);
+		return;
+	}
 	if ((grounded_nodes > 0 || gravity_wu_per_sec2 <= 0.01f) &&
 		body->age_sec > 0.50f && max_speed < 0.28f)
 	{
@@ -1632,12 +1662,13 @@ void spv3_prop_apply_blast(
 	prop->moving_sec = 0.0f;
 }
 
-void spv3_prop_solve_step(
+void spv3_prop_solve_step_ex(
 	struct spv3_loose_prop *prop,
 	real dt,
 	real gravity_wu_per_sec2,
 	spv3_ragdoll_collide_fn collide_fn,
-	void *collide_ctx)
+	void *collide_ctx,
+	spv3_ragdoll_collide_fn ground_fn)
 {
 	real_vector3d delta;
 	real_vector3d lc_vec;
@@ -1647,6 +1678,7 @@ void spv3_prop_solve_step(
 	real_vector3d hit_n;
 	real dlen, spd, ang_spd;
 	boolean grounded = FALSE;
+	spv3_ragdoll_collide_fn floor_fn = ground_fn ? ground_fn : collide_fn;
 
 	if (!prop || !prop->active || !prop->awake || prop->node_count <= 0 || prop->node_count > SPV3_PROP_MAX_NODES)
 		return;
@@ -1696,8 +1728,6 @@ void spv3_prop_solve_step(
 			com.x = hit_pt.x + hit_n.i * hit_support;
 			com.y = hit_pt.y + hit_n.j * hit_support;
 			com.z = hit_pt.z + hit_n.k * hit_support;
-			if (hit_n.k > 0.35f)
-				grounded = TRUE;
 			if (vn < 0.0f)
 			{
 				real bounce = (vn < -0.65f) ? 1.22f : 1.0f;
@@ -1739,7 +1769,8 @@ void spv3_prop_solve_step(
 		spv3_rd_orthonormalize(&prop->rot);
 	}
 
-	if (collide_fn)
+	/* Only static floor probes (never swept dynamic impacts) may latch grounded. */
+	if (floor_fn)
 	{
 		real_vector3d world_up = { 0.0f, 0.0f, 1.0f };
 		real down_support = spv3_prop_support_distance(prop, &world_up);
@@ -1749,10 +1780,11 @@ void spv3_prop_solve_step(
 		down.i = 0.0f; down.j = 0.0f;
 		down.k = -(0.05f + down_support * 1.6f + 0.08f);
 		above.z += 0.05f;
-		if (collide_fn(NULL, prop->object_index, &above, &down, &hit_pt, &hit_n) &&
-			hit_n.k > 0.35f)
+		if (floor_fn(NULL, prop->object_index, &above, &down, &hit_pt, &hit_n) &&
+			hit_n.k > 0.55f)
 		{
-			real min_com_z = hit_pt.z + spv3_prop_support_distance(prop, &hit_n) / hit_n.k;
+			real inv_nk = MIN(1.0f / hit_n.k, 1.45f);
+			real min_com_z = hit_pt.z + spv3_prop_support_distance(prop, &hit_n) * inv_nk;
 			if (com.z < min_com_z)
 			{
 				com.z = min_com_z;
@@ -1829,6 +1861,56 @@ void spv3_prop_solve_step(
 	}
 }
 
+void spv3_prop_solve_step(
+	struct spv3_loose_prop *prop,
+	real dt,
+	real gravity_wu_per_sec2,
+	spv3_ragdoll_collide_fn collide_fn,
+	void *collide_ctx)
+{
+	spv3_prop_solve_step_ex(prop, dt, gravity_wu_per_sec2, collide_fn, collide_ctx, collide_fn);
+}
+
+static boolean spv3_prop_check_static_ground(
+	struct spv3_loose_prop const *prop,
+	spv3_ragdoll_collide_fn ground_fn)
+{
+	real_vector3d world_up = { 0.0f, 0.0f, 1.0f };
+	real_vector3d lc_vec;
+	real_vector3d com_off;
+	real_point3d com;
+	real_point3d above;
+	real_vector3d down;
+	real_point3d hit_pt;
+	real_vector3d hit_n;
+	real down_support;
+	real inv_nk;
+	real min_com_z;
+
+	if (!prop || !ground_fn)
+		return TRUE;
+	lc_vec.i = prop->local_center.x;
+	lc_vec.j = prop->local_center.y;
+	lc_vec.k = prop->local_center.z;
+	com_off = spv3_rd_rot3_vec(&prop->rot, &lc_vec);
+	com.x = prop->pos.x + com_off.i;
+	com.y = prop->pos.y + com_off.j;
+	com.z = prop->pos.z + com_off.k;
+	down_support = spv3_prop_support_distance(prop, &world_up);
+	above = com;
+	above.z += 0.05f;
+	down.i = 0.0f;
+	down.j = 0.0f;
+	down.k = -(0.05f + down_support * 1.6f + 0.08f);
+	if (!ground_fn(NULL, prop->object_index, &above, &down, &hit_pt, &hit_n))
+		return FALSE;
+	if (hit_n.k <= 0.55f)
+		return FALSE;
+	inv_nk = MIN(1.0f / hit_n.k, 1.45f);
+	min_com_z = hit_pt.z + spv3_prop_support_distance(prop, &hit_n) * inv_nk;
+	return com.z <= min_com_z + 0.03f;
+}
+
 /* ---------- engine integration */
 
 static void spv3_ragdoll_sync_config(
@@ -1897,6 +1979,7 @@ void spv3_ragdoll_reset(void)
 	spv3_ragdoll_last_game_time = -1.0f;
 	spv3_ragdoll_accum_sec = 0.0f;
 	spv3_ragdoll_last_bsp = NONE;
+	spv3_prop_watchdog_cursor = 0;
 }
 
 static boolean spv3_ragdoll_was_evicted(long object_index)
@@ -2397,6 +2480,7 @@ static void spv3_ragdoll_spawn_from_unit(long unit_index)
 	body->init_pelvis_rot.forward = live_mats[0].forward;
 	body->init_pelvis_rot.left = live_mats[0].left;
 	body->init_pelvis_rot.up = live_mats[0].up;
+	body->init_pelvis_z = live_mats[0].position.z;
 	spv3_rd_orthonormalize(&body->init_pelvis_rot);
 
 	if (body->node_spine_top > 0)
@@ -2441,6 +2525,8 @@ static void spv3_ragdoll_spawn_from_unit(long unit_index)
 					delta.k *= 0.5f;
 				}
 				spv3_ragdoll_apply_impulse(body, &delta, imp->node_index, imp->explosive);
+				if (imp->explosive)
+					body->last_blast_tick = cur_tick;
 				imp->object_index = NONE;
 			}
 		}
@@ -2636,6 +2722,90 @@ static void spv3_prop_compute_local_bounds(
 	}
 }
 
+static short spv3_loose_prop_select_eviction_slot(void)
+{
+	short i;
+	short sleep_item = NONE;
+	short awake_item = NONE;
+	real oldest_item_age = -1.0f;
+	short sleep_scenery = NONE;
+
+	for (i = 0; i < SPV3_LOOSE_PROP_MAX; i++)
+	{
+		struct spv3_loose_prop const *p = &spv3_loose_prop_pool[i];
+
+		if (!p->active)
+			return i;
+		if (p->is_item)
+		{
+			if (!p->awake)
+			{
+				if (sleep_item == NONE)
+					sleep_item = i;
+			}
+			else if (p->moving_sec > oldest_item_age)
+			{
+				oldest_item_age = p->moving_sec;
+				awake_item = i;
+			}
+		}
+		else if (!p->awake && p->grounded)
+		{
+			if (sleep_scenery == NONE)
+				sleep_scenery = i;
+		}
+	}
+	if (sleep_item != NONE)
+		return sleep_item;
+	if (awake_item != NONE)
+		return awake_item;
+	return sleep_scenery;
+}
+
+static boolean spv3_prop_candidate_world_aabb(
+	long object_index,
+	struct object_datum const *obj,
+	real_point3d *out_com,
+	real_vector3d *out_ext)
+{
+	struct object_definition const *odef;
+	struct model const *model;
+	real_matrix4x3 const *live_mats;
+	struct spv3_loose_prop tmp;
+	real diam;
+
+	if (!obj || !out_com || !out_ext)
+		return FALSE;
+	odef = object_definition_get(obj->definition_index);
+	if (!odef || odef->object.model.index == NONE)
+		return FALSE;
+	model = model_definition_get(odef->object.model.index);
+	if (!model || model->nodes.count <= 0 || model->nodes.count > SPV3_PROP_MAX_NODES)
+		return FALSE;
+	if (obj->object.node_matrices.offset <= 0 ||
+		obj->object.node_matrices.size < (short)(model->nodes.count * (long)sizeof(real_matrix4x3)))
+		return FALSE;
+	live_mats = (real_matrix4x3 const *)object_header_block_get(object_index, &obj->object.node_matrices);
+	if (!live_mats)
+		return FALSE;
+	memset(&tmp, 0, sizeof(tmp));
+	tmp.active = TRUE;
+	tmp.object_index = object_index;
+	tmp.definition_index = obj->definition_index;
+	tmp.node_count = (short)model->nodes.count;
+	diam = MAX(odef->object.bounding_radius * 2.0f * (obj->object.scale > 0.01f ? obj->object.scale : 1.0f), 0.12f);
+	tmp.radius = PIN(diam * 0.25f, 0.05f, 0.45f);
+	tmp.bounds_radius = MAX(odef->object.bounding_radius, 0.25f);
+	tmp.pos = obj->object.position;
+	tmp.rot.forward = obj->object.forward;
+	tmp.rot.up = obj->object.up;
+	tmp.rot.left = spv3_rd_cross(&tmp.rot.up, &tmp.rot.forward);
+	spv3_rd_orthonormalize(&tmp.rot);
+	spv3_prop_compute_local_bounds(&tmp, obj, odef, live_mats, FALSE);
+	spv3_prop_world_aabb(&tmp, out_com, out_ext);
+	return TRUE;
+}
+
 static struct spv3_loose_prop *spv3_loose_prop_acquire(
 	long object_index,
 	struct object_datum const *obj,
@@ -2650,7 +2820,6 @@ static struct spv3_loose_prop *spv3_loose_prop_acquire(
 	struct spv3_loose_prop *existing;
 	struct spv3_loose_prop *prop = NULL;
 	short slot = NONE;
-	real oldest_age = -1.0f;
 	short i;
 
 	if (!is_item && !spv3_scenery_physics_authoritative())
@@ -2694,30 +2863,7 @@ static struct spv3_loose_prop *spv3_loose_prop_acquire(
 	if (!live_mats)
 		return NULL;
 
-	{
-		short sleeping_slot = NONE;
-		for (i = 0; i < SPV3_LOOSE_PROP_MAX; i++)
-		{
-			if (!spv3_loose_prop_pool[i].active)
-			{
-				slot = i;
-				break;
-			}
-			if (!spv3_loose_prop_pool[i].awake)
-			{
-				if (sleeping_slot == NONE)
-					sleeping_slot = i;
-				continue;
-			}
-			if (spv3_loose_prop_pool[i].moving_sec > oldest_age)
-			{
-				oldest_age = spv3_loose_prop_pool[i].moving_sec;
-				slot = i;
-			}
-		}
-		if (slot == NONE || (spv3_loose_prop_pool[slot].active && sleeping_slot != NONE))
-			slot = sleeping_slot;
-	}
+	slot = spv3_loose_prop_select_eviction_slot();
 	if (slot == NONE)
 		return NULL;
 
@@ -2939,6 +3085,40 @@ static boolean spv3_ragdoll_engine_collide(
 	return TRUE;
 }
 
+static boolean spv3_prop_ground_collide(
+	void *ctx,
+	long ignore_object_index,
+	real_point3d const *start,
+	real_vector3d const *delta,
+	real_point3d *hit_point,
+	real_vector3d *hit_normal)
+{
+	struct collision_result hit;
+	unsigned long flags;
+
+	(void)ctx;
+	if (!global_structure_bsp_get())
+		return FALSE;
+
+	/* Exclude bipeds and vehicles so crates never latch onto actors as permanent floor. */
+	flags = FLAG(_collision_test_structure_bit) |
+		FLAG(_collision_test_front_facing_surfaces_bit) |
+		FLAG(_collision_test_objects_bit) |
+		FLAG(_collision_test_objects_scenery_bit) |
+		FLAG(_collision_test_objects_machines_bit);
+
+	if (!collision_test_vector(flags, start, delta, ignore_object_index, &hit))
+		return FALSE;
+
+	*hit_point = hit.point;
+	*hit_normal = hit.plane.n;
+	if (!spv3_rd_vec_norm(hit_normal))
+	{
+		hit_normal->i = 0.0f; hit_normal->j = 0.0f; hit_normal->k = 1.0f;
+	}
+	return TRUE;
+}
+
 static boolean spv3_prop_engine_collide(
 	void *ctx,
 	long ignore_object_index,
@@ -3028,11 +3208,18 @@ static boolean spv3_prop_commit_scenery_transform(
 			prop->grounded = TRUE;
 			prop->awake = FALSE;
 		}
-		else if (prop->grounded)
+		else if (spv3_prop_check_static_ground(prop, spv3_prop_ground_collide))
 		{
 			prop->vel.k = 0.0f;
 			prop->ang_vel.i = prop->ang_vel.j = prop->ang_vel.k = 0.0f;
+			prop->grounded = TRUE;
 			prop->awake = FALSE;
+		}
+		else
+		{
+			prop->grounded = FALSE;
+			prop->awake = TRUE;
+			prop->sleep_timer = 0.0f;
 		}
 		spv3_prop_rebuild_matrices(prop);
 		return FALSE;
@@ -3090,17 +3277,17 @@ static void spv3_prop_wake_supported_above(
 		dz = obj->object.bounding_sphere_center.z - prev_com->z;
 		if ((dx * dx + dy * dy + dz * dz) > (xy_reach * xy_reach + 9.0f))
 			continue;
+		if (!spv3_prop_candidate_world_aabb(iter.index, obj, &cand_com, &cand_ext))
+			continue;
+		if (!spv3_prop_is_stacked_above(&cand_com, &cand_ext, prev_com, prev_ext))
+			continue;
 		cand = spv3_loose_prop_acquire(iter.index, obj, FALSE);
 		if (!cand)
 			continue;
-		spv3_prop_world_aabb(cand, &cand_com, &cand_ext);
-		if (spv3_prop_is_stacked_above(&cand_com, &cand_ext, prev_com, prev_ext))
-		{
-			cand->awake = TRUE;
-			cand->grounded = FALSE;
-			cand->sleep_timer = 0.0f;
-			cand->moving_sec = 0.0f;
-		}
+		cand->awake = TRUE;
+		cand->grounded = FALSE;
+		cand->sleep_timer = 0.0f;
+		cand->moving_sec = 0.0f;
 	}
 }
 
@@ -3271,12 +3458,12 @@ void spv3_ragdoll_scenery_tick(void)
 		prev_rot = prop->rot;
 		spv3_prop_world_aabb(prop, &prev_com, &prev_ext);
 
-		spv3_prop_solve_step(prop, SPV3_RAGDOLL_FIXED_DT, grav_wu,
-			spv3_prop_engine_collide, &prop_spd);
+		spv3_prop_solve_step_ex(prop, SPV3_RAGDOLL_FIXED_DT, grav_wu,
+			spv3_prop_engine_collide, &prop_spd, spv3_prop_ground_collide);
 		if (prop->active && prop->awake)
 		{
-			spv3_prop_solve_step(prop, SPV3_RAGDOLL_FIXED_DT, grav_wu,
-				spv3_prop_engine_collide, &prop_spd);
+			spv3_prop_solve_step_ex(prop, SPV3_RAGDOLL_FIXED_DT, grav_wu,
+				spv3_prop_engine_collide, &prop_spd, spv3_prop_ground_collide);
 		}
 		if (!prop->active)
 			continue;
@@ -3289,6 +3476,30 @@ void spv3_ragdoll_scenery_tick(void)
 			if ((dx * dx + dy * dy + dz * dz) > 0.0004f)
 				spv3_prop_wake_supported_above(prop->object_index, &prev_com, &prev_ext);
 		}
+	}
+
+	/* Round-robin support watchdog wakes sleeping displaced scenery if a support moved away. */
+	{
+		short probed = 0;
+		short checked;
+
+		for (checked = 0; checked < SPV3_LOOSE_PROP_MAX && probed < 4; checked++)
+		{
+			short idx = (short)((spv3_prop_watchdog_cursor + checked) % SPV3_LOOSE_PROP_MAX);
+			struct spv3_loose_prop *prop = &spv3_loose_prop_pool[idx];
+
+			if (!prop->active || prop->is_item || prop->awake)
+				continue;
+			probed++;
+			if (!spv3_prop_check_static_ground(prop, spv3_prop_ground_collide))
+			{
+				prop->awake = TRUE;
+				prop->grounded = FALSE;
+				prop->sleep_timer = 0.0f;
+				prop->moving_sec = 0.0f;
+			}
+		}
+		spv3_prop_watchdog_cursor = (short)((spv3_prop_watchdog_cursor + 4) % SPV3_LOOSE_PROP_MAX);
 	}
 }
 
@@ -3432,8 +3643,8 @@ void spv3_ragdoll_step(real game_time_sec)
 			{
 				if (spv3_loose_prop_pool[i].active && spv3_loose_prop_pool[i].is_item)
 				{
-					spv3_prop_solve_step(&spv3_loose_prop_pool[i], SPV3_RAGDOLL_FIXED_DT, grav_wu,
-						spv3_prop_engine_collide, NULL);
+					spv3_prop_solve_step_ex(&spv3_loose_prop_pool[i], SPV3_RAGDOLL_FIXED_DT, grav_wu,
+						spv3_prop_engine_collide, NULL, spv3_prop_ground_collide);
 				}
 			}
 
@@ -3523,4 +3734,83 @@ boolean spv3_ragdoll_adjust_bounding_sphere(
 		}
 	}
 	return FALSE;
+}
+
+short spv3_ragdoll_include_rendered_objects(
+	long *result_indices,
+	short current_count,
+	short maximum_count,
+	boolean (*unmarked)(long object_index),
+	boolean (*mark)(long object_index))
+{
+	boolean rag_enabled = FALSE;
+	long local_player_idx;
+	long local_dead_unit = NONE;
+	short i;
+
+	if (!result_indices || !unmarked || !mark || current_count >= maximum_count)
+		return current_count;
+	if (!spv3_physics_mode_active())
+		return current_count;
+	spv3_ragdoll_sync_config(&rag_enabled);
+	if (!rag_enabled)
+		return current_count;
+
+	local_player_idx = local_player_get_player_index(render.local_player_index);
+	if (local_player_idx != NONE)
+		local_dead_unit = player_get(local_player_idx)->dead_unit_index;
+
+	for (i = 0; i < SPV3_RAGDOLL_MAX_ACTIVE && current_count < maximum_count; i++)
+	{
+		struct spv3_ragdoll_body const *b = &spv3_ragdoll_pool[i];
+		struct object_datum const *obj;
+		struct location loc;
+		boolean visible = FALSE;
+
+		if (!b->active || b->object_index == NONE)
+			continue;
+		obj = object_try_and_get_and_verify_type(b->object_index, _object_mask_biped);
+		if (!obj || obj->definition_index != b->definition_index ||
+			!TEST_FLAG(obj->object.damage_flags, _object_dead_bit) ||
+			TEST_FLAG(obj->object.flags, _object_invisible_bit) ||
+			TEST_FLAG(obj->object.flags, _object_outside_of_map_bit) ||
+			obj->object.parent_object_index != NONE)
+			continue;
+		if (!unmarked(b->object_index))
+			continue;
+		if (!render_frustum_sphere_visible(&render.frustum, &b->bounds_center, MAX(b->bounds_radius, 0.5f)))
+			continue;
+
+		if (b->object_index == local_dead_unit || render.cluster_index == NONE)
+		{
+			visible = TRUE;
+		}
+		else
+		{
+			scenario_location_from_point(&loc, &b->bounds_center);
+			if (loc.cluster_index == NONE)
+			{
+				visible = TRUE;
+			}
+			else
+			{
+				long rc;
+				for (rc = 0; rc < render.rendered_cluster_count; rc++)
+				{
+					if (rendered_cluster_get(rc)->cluster_index == loc.cluster_index)
+					{
+						visible = TRUE;
+						break;
+					}
+				}
+			}
+		}
+
+		if (visible)
+		{
+			result_indices[current_count++] = b->object_index;
+			mark(b->object_index);
+		}
+	}
+	return current_count;
 }

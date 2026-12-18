@@ -619,11 +619,83 @@ static long opensauce_spv3_custom_pack(
 	return flags;
 }
 
-static long opensauce_spv3_skulls_pack(
+static long opensauce_pow10(
+	int exp)
+{
+	long p = 1L;
+	int i;
+
+	for (i = 0; i < exp; i++)
+		p *= 10L;
+	return p;
+}
+
+long opensauce_spv3_skulls_pack(
 	void)
 {
-	return (opensauce_speed_hack_log_level & 0x7FFFL) |
-		((opensauce_vehicle_incremental_rate & 0x7FFFL) << 15);
+	long mask = 0L;
+	long spd = opensauce_speed_hack_log_level;
+	long veh = opensauce_vehicle_incremental_rate;
+	int i;
+
+	if (spd > 0L)
+	{
+		for (i = 0; i < 9; i++)
+		{
+			if (((spd / opensauce_pow10(i)) % 10L) != 0L)
+				mask |= (1L << i);
+		}
+	}
+	if (veh > 0L)
+	{
+		for (i = 0; i < 6; i++)
+		{
+			if (((veh / opensauce_pow10(i + 3)) % 10L) != 0L)
+				mask |= (1L << (9 + i));
+		}
+	}
+	return mask;
+}
+
+void opensauce_spv3_skulls_unpack(
+	long mask)
+{
+	long spd = 0L;
+	long veh = 0L;
+	int i;
+
+	for (i = 0; i < 9; i++)
+	{
+		if ((mask & (1L << i)) != 0L)
+			spd += opensauce_pow10(i);
+	}
+	for (i = 0; i < 6; i++)
+	{
+		if ((mask & (1L << (9 + i))) != 0L)
+			veh += opensauce_pow10(i + 3);
+	}
+	opensauce_speed_hack_log_level = spd;
+	opensauce_vehicle_incremental_rate = veh;
+}
+
+long opensauce_spv3_get_skulls_mask(
+	void)
+{
+	if (opensauce_persistence_ready && cache_subengine_is_spv3())
+		return opensauce_spv3_skulls_pack();
+	return config_integer("spv3.skulls_mask") & 0x7FFFL;
+}
+
+void opensauce_spv3_set_skulls_mask(
+	long mask)
+{
+	char buf[32];
+
+	mask &= 0x7FFFL;
+	opensauce_spv3_skulls_unpack(mask);
+	opensauce_last_skulls_mask = mask;
+	snprintf(buf, sizeof(buf), "%ld", mask);
+	config_write("spv3.skulls_mask", buf);
 }
 
 static void opensauce_sync_initc_globals(
@@ -811,7 +883,6 @@ static void opensauce_reset_runtime_state(
 	opensauce_biped_incremental_rate = 0;
 	opensauce_projectile_incremental_rate = 0;
 	opensauce_oddball_baseline_rate = 0;
-	opensauce_local_player_update_rate = 0;
 	opensauce_local_player_log_level = 0;
 	opensauce_net_bandwidth = 0;
 	opensauce_cl_remote_player_action_queue_limit = 0;
@@ -825,9 +896,15 @@ static void opensauce_reset_runtime_state(
 	opensauce_multiplayer_hit_sound_volume = 0.0f;
 	opensauce_multiplayer_draw_teammates_names = FALSE;
 	opensauce_error_suppress_all = FALSE;
-	opensauce_rasterizer_effects_level = 4;
 	opensauce_hud_filter = FALSE;
 	global_gravity = OPENSAUCE_DEFAULT_GRAVITY;
+}
+
+void opensauce_reset_spv3_session_globals(
+	void)
+{
+	opensauce_local_player_update_rate = 0;
+	opensauce_rasterizer_effects_level = 4;
 }
 
 void opensauce_map_reset_for_restart(
@@ -895,6 +972,8 @@ void opensauce_map_on_load(
 	float gravity_scale = 1.0f;
 
 	opensauce_reset_runtime_state();
+	if (!cache_subengine_is_spv3())
+		opensauce_reset_spv3_session_globals();
 	if (cache_subengine_is_opensauce())
 		opensauce_map_is_active = TRUE;
 	if (!tag_cache || loaded_bytes < 0x28UL)
@@ -1006,7 +1085,7 @@ void opensauce_map_on_load(
 	opensauce_transforms_on_load(tag_cache, loaded_bytes);
 	if (opensauce_map_is_active)
 	{
-		if (opensauce_local_player_update_rate == 0)
+		if (opensauce_local_player_update_rate <= 0)
 			opensauce_local_player_update_rate = 1;
 		if (opensauce_rasterizer_effects_level <= 0)
 			opensauce_rasterizer_effects_level = 4;
@@ -1017,8 +1096,7 @@ void opensauce_map_on_load(
 			long saved_custom;
 
 			saved_skulls = config_integer("spv3.skulls_mask");
-			opensauce_speed_hack_log_level = saved_skulls & 0x7FFFL;
-			opensauce_vehicle_incremental_rate = (saved_skulls >> 15) & 0x7FFFL;
+			opensauce_spv3_skulls_unpack(saved_skulls);
 			opensauce_last_skulls_mask = opensauce_spv3_skulls_pack();
 
 			saved_custom = config_integer("spv3.customization_flags");
@@ -1194,6 +1272,28 @@ void opensauce_hs_get_local_postprocess(
 	if (thermal) *thermal = th;
 	if (reflex) *reflex = rx;
 	if (sprint) *sprint = sp;
+}
+
+boolean opensauce_hs_visr_active(
+	void)
+{
+	real visr = 0.0f;
+	real visr_flare = 0.0f;
+	real thermal = 0.0f;
+	real reflex = 0.0f;
+	real sprint = 0.0f;
+
+	if (!opensauce_map_is_active || main_menu_is_active() || opensauce_map_is_main_menu)
+		return FALSE;
+	if (!cache_subengine_is_spv3())
+		return FALSE;
+	if (!opensauce_spv3_cfg_initialized || opensauce_spv3_cfg_changes != config_changes())
+		opensauce_hs_sync_spv3_config();
+	if (!opensauce_pp_internal_enabled || !opensauce_spv3_post_enabled ||
+		!opensauce_spv3_cfg.visr_thermal_enabled)
+		return FALSE;
+	opensauce_hs_get_local_postprocess(&visr, &visr_flare, &thermal, &reflex, &sprint);
+	return (visr > 0.01f);
 }
 
 void opensauce_hs_get_postprocess_config(

@@ -796,8 +796,8 @@ def _screen(folder: str, spec: dict, rows: list, list_inputs: list, list_handler
                      [("type", "column_list"), ("width", 640), ("height", 28),
                       ("flags", "pass_unhandled_to_focused_child left_right_tabs_items")],
                      [f'<child{attributes([("widget", f"{base}/button_defaults"), ("y", 1)])}/>',
-                      f'<child{attributes([("widget", f"{base}/button_ok"), ("x", 380), ("y", 1)])}/>',
-                      '<child widget="common_button_cancel" x="510" y="1"/>'])
+                      f'<child{attributes([("widget", f"{base}/button_ok"), ("x", 362), ("y", 1)])}/>',
+                      '<child widget="common_button_cancel" x="504" y="1"/>'])
     lines += extra
     return lines
 
@@ -1945,8 +1945,8 @@ def _server_settings() -> list:
     whether the server browser lists it (PUBLIC or PRIVATE: an internet
     game's)"""
     base = f"{MT}/server_settings"
-    spec = {"screen": "server_settings_screen", "spacing": 30, "help_top": 366,
-            "help_height": 48, "help_font": "ui\\small_ui",
+    spec = {"screen": "server_settings_screen", "spacing": 29, "help_top": 368,
+            "help_height": 44, "help_font": "ui\\small_ui",
             "header": ("header_server_settings", f"{base}/header_server_settings")}
     rows, extra = [], []
     extra += _value_row(base, "server_name", 0, "ss edit server name")
@@ -2012,8 +2012,31 @@ def _server_settings() -> list:
     # co-op's options, in the place of the gametype's rows, which co-op hides
     # as multiplayer hides co-op's (menu_functions.c's server_settings_update):
     # rows opening their screens, as the gametype's options' do
-    # (_setup_option_screen; COOP_SETUP_SCREENS)
-    for index, (key, title, _, _) in enumerate(COOP_SETUP_SCREENS):
+    # (_setup_option_screen; COOP_SETUP_SCREENS), with SPV3 Skulls right before
+    # Firefight Options so Campaign Co-op has no gap when Firefight hides.
+    coop_place = SETUP_OPTIONS_PLACE
+    skulls_target = f"{base}/spv3_skulls/spv3_skulls_screen"
+    skulls_label_idx = 12 + len(COOP_SETUP_SCREENS)
+    extra += _widget(f"{base}/op_spv3_skulls", [("width", 512), ("height", 28),
+                                                ("flags", "pass_unhandled_to_focused_child"),
+                                                ("bitmap", "bitmaps/option_bkds"), ("color", "#FF2896FF")],
+                     [f'<on event="a" open="{skulls_target}"/>',
+                      f'<on event="start" open="{skulls_target}"/>',
+                      '<on event="left_mouse" run="mouse emit accept event"/>',
+                      f'<child widget="{base}/spv3_skulls_label"/>',
+                      f'<child widget="{base}/spv3_skulls_value" x="230" y="1"/>'])
+    extra += _widget(f"{base}/spv3_skulls_label", [("type", "text"), ("controller", 1), ("width", 230),
+                                                   ("height", 22), ("string_list", f"{base}/labels"),
+                                                   ("string_index", skulls_label_idx), ("font", "ui\\large_ui"),
+                                                   ("color", "#FF2896FF"), ("text_x", 13), ("text_y", 4)], [])
+    extra += _widget(f"{base}/spv3_skulls_value", [("type", "text"), ("controller", 1), ("width", 280),
+                                                   ("height", 22), ("font", "ui\\small_ui"),
+                                                   ("color", "#FF2896FF"), ("align", "center"),
+                                                   ("text_y", 5), ("text_flags", "no_focus_test")], [])
+    for key, title, _, _ in COOP_SETUP_SCREENS:
+        if key == "firefight_options":
+            rows.append((f"{base}/op_spv3_skulls", None, coop_place))
+            coop_place += 1
         target = f"{base}/{key}/{key}_screen"
         extra += _widget(f"{base}/op_{key}", [("width", 512), ("height", 28),
                                              ("flags", "pass_unhandled_to_focused_child"),
@@ -2022,10 +2045,12 @@ def _server_settings() -> list:
                           '<on event="left_mouse" run="mouse emit accept event"/>',
                           f'<child widget="{base}/{key}_label"/>'])
         extra += _widget(f"{base}/{key}_label", [("type", "text"), ("controller", 1), ("width", 300), ("height", 22),
-                                                 ("string_list", f"{base}/labels"), ("string_index", 10 + index),
+                                                 ("string_list", f"{base}/labels"),
+                                                 ("string_index", 10 + (coop_place - SETUP_OPTIONS_PLACE - (1 if coop_place > SETUP_OPTIONS_PLACE + 2 else 0))),
                                                  ("font", "ui\\large_ui"), ("color", "#FF2896FF"), ("text_x", 13),
                                                  ("text_y", 4)], [])
-        rows.append((f"{base}/op_{key}", None, SETUP_OPTIONS_PLACE + index))
+        rows.append((f"{base}/op_{key}", None, coop_place))
+        coop_place += 1
     # the gametype's options for this game (the gametype editor's screens,
     # editing a copy of the gametype chosen: "port setup edit")
     for index, (key, screen) in enumerate(SETUP_OPTION_SCREENS):
@@ -2057,7 +2082,7 @@ def _server_settings() -> list:
                                          "PLAYER OPTIONS:", "ITEM OPTIONS:", "VEHICLE OPTIONS:", "INDICATOR OPTIONS:",
                                          "TEAMPLAY OPTIONS:", "LISTING:",
                                          *(f"{title}:" for _, title, _, _ in COOP_SETUP_SCREENS), "PASSWORD:",
-                                         f"{MAP_SHARE_SETUP[1]}:"])
+                                         f"{MAP_SHARE_SETUP[1]}:", "SKULLS:"])
     extra += _strings(f"{base}/help_strings", [
         "",
         "The name the game shows in the lists of games.\\nEnter changes it.",
@@ -2081,20 +2106,25 @@ def _server_settings() -> list:
         # (LISTING's PUBLIC, on a machine with a publisher key: menu_functions.c's
         # server_settings_update)
         "Listed for everyone through the brokers, and on\\nthe master servers with your publisher key.",
+        # (SPV3 Skulls sub-screen row: index 18)
+        "Choose SPV3 Campaign skulls or Firefight skull\\nmodifiers (including Skull-less) for this game.",
     ])
     lines = _screen(base, spec, rows, ["server settings update"],
                     ['<on event="created" run="server settings init"/>'], extra, screen_children=[
-                        '<child widget="main_menu/new_select/scroll_up_arrow" x="572" y="79"/>',
-                        '<child widget="main_menu/new_select/scroll_down_arrow" x="572" y="321"/>',
+                        '<child widget="main_menu/new_select/scroll_up_arrow" x="572" y="75"/>',
+                        '<child widget="main_menu/new_select/scroll_down_arrow" x="572" y="340"/>',
                     ])
     # (co-op's options' screens, and map sharing's)
     for key, title, _, screen_rows in [*COOP_SETUP_SCREENS, MAP_SHARE_SETUP]:
         lines += _setup_option_screen(f"{base}/{key}", key, screen_rows, fit=True)
+    lines += _spv3_skulls_screen(f"{base}/spv3_skulls")
     # (no Defaults: the bar is START and CANCEL; B cancels the name's edit
-    # first)
-    lines = [line.replace(f'<child widget="{base}/button_defaults" y="1"/>', "") for line in lines]
-    lines = [line.replace('<on event="b" back="true"/>', SCREEN_BACK[0])
-             .replace('<on event="back" back="true"/>', SCREEN_BACK[1]) for line in lines]
+    # first; keep both buttons comfortably inside 640px)
+    lines = [line.replace(f'<child widget="{base}/button_defaults" y="1"/>', "")
+                 .replace(f'<child widget="{base}/button_ok" x="380" y="1"/>', f'<child widget="{base}/button_ok" x="372" y="1"/>')
+                 .replace('<child widget="common_button_cancel" x="510" y="1"/>', '<child widget="common_button_cancel" x="504" y="1"/>')
+                 .replace('<on event="b" back="true"/>', SCREEN_BACK[0])
+                 .replace('<on event="back" back="true"/>', SCREEN_BACK[1]) for line in lines]
     return lines
 
 
@@ -2156,6 +2186,37 @@ COOP_SETUP_SCREENS = [
     ]),
     ("voice_options", "VOICE AND VOTING", "Voice chat, text chat and votes to kick a player,\\nfor this game.",
      TEAMPLAY_ROWS),
+    ("firefight_options", "FIREFIGHT OPTIONS",
+     "Game type, difficulty mode, skulls (including\\nSkull-less) and shared lives for SPV3 Firefight.", [
+        ("ff_gametype", "GAME TYPE:", ["SURVIVAL", "DEFENSE", "SQUAD SURVIVAL", "JUGGERNAUT"], [
+            "Classic wave survival against escalating enemy sets.",
+            "Defend map generators against waves of attackers.",
+            "Fight alongside allied squads through escalating waves.",
+            "Face heavy high-tier enemies and bosses.",
+        ]),
+        ("ff_mode", "MODE:", ["STANDARD", "BLITZ", "TYRANT", "ENDURE"], [
+            "Standard Firefight pacing with normal wave progression.",
+            "Fast 10-wave Blitz pacing with no extra lives.",
+            "Brutal Tyrant escalation with heavier waves and extra skulls.",
+            "Extended Endure survival across long sets.",
+        ]),
+        ("ff_skulls", "SKULLS:", ["NORMAL", "PRO", "FIESTA", "SKULL-LESS"], [
+            "Skulls activate in standard order each wave.",
+            "A random skull turns on whenever a new skull is added.",
+            "Random skulls rotate each round for chaotic combat.",
+            "No skulls enabled - classic Halo Firefight combat.",
+        ]),
+        ("ff_lives", "SHARED LIVES:", ["UNLIMITED", "3", "5", "10", "15", "20", "30", "50"], [
+            "Unlimited shared team lives (never triggers Game Over).",
+            "3 shared team lives across all players.",
+            "5 shared team lives across all players.",
+            "10 shared team lives across all players.",
+            "15 shared team lives across all players.",
+            "20 shared team lives across all players.",
+            "30 shared team lives across all players.",
+            "50 shared team lives across all players.",
+        ]),
+    ]),
 ]
 # Server Setup's map sharing (port/linux/game/map_share.c), for any game,
 # laid out as co-op's options are (its key, its title, its row's help and
@@ -2177,9 +2238,92 @@ SETUP_OPTIONS_PLACE = 6
 # (their screens' titles)
 TITLES.update({f"{MT}/server_settings/{key}/header_{key}": title
                for key, title, _, _ in [*COOP_SETUP_SCREENS, MAP_SHARE_SETUP]})
+TITLES[f"{MT}/server_settings/spv3_skulls/header_spv3_skulls"] = "SKULLS"
 # (the rows of a co-op options screen in one place, the one shown: PER
 # PLAYER's and MULTIPLIER's, by EXTRA ENEMIES')
 SETUP_OPTION_SAME_PLACE = set()
+
+
+def _spv3_skulls_screen(base: str) -> list:
+    """SPV3 Co-op & Firefight Skulls configurator, matching SPV3 Solo Skulls
+    (compact 16-row list, right checkbox column, borderless floating skull icon
+    & active progress bar)."""
+    lines = _widget(f"{base}/spv3_skulls_screen", [("width", 640), ("height", 480),
+                                                   ("flags", "pass_unhandled_to_focused_child"),
+                                                   ("bitmap", "bitmaps/gradient")],
+                    ['<on event="created" run="port spv3 skulls open"/>',
+                     '<on event="b" back="true"/>',
+                     '<on event="back" back="true"/>',
+                     f'<child widget="{base}/spv3_skulls_list"/>',
+                     f'<child widget="{base}/header_spv3_skulls"/>'])
+    lines += _header(f"{base}/header_spv3_skulls", f"{base}/header_spv3_skulls")
+    rows = [f'<child widget="{base}/list_item_{index}" x="42" y="{84 + 20 * index}"/>' for index in range(16)]
+    lines += _widget(f"{base}/spv3_skulls_list", [("type", "column_list"), ("width", 640), ("height", 480),
+                                                  ("flags", "pass_unhandled_to_focused_child up_down_tabs_children"),
+                                                  ("description", f"{base}/spv3_skulls_desc")],
+                     ['<data input="port spv3 skulls update"/>',
+                      '<on event="custom_activation" run="port spv3 skulls toggle"/>',
+                      *rows,
+                      f'<child widget="{base}/spv3_skulls_button_bar" y="416"/>'])
+    lines += _widget(f"{base}/row_text", [("type", "text"), ("controller", 1), ("width", 240), ("height", 17),
+                                          ("font", "ui\\small_ui"), ("color", "#FFFFFFFF"),
+                                          ("text_x", 12), ("text_y", 1), ("text_flags", "no_focus_test")], [])
+    for index in range(16):
+        lines += _widget(f"{base}/list_item_{index}",
+                         [("width", 258), ("height", 19),
+                          ("bitmap", "bitmaps/sel_list_item_bkd_top" if index == 0 else "bitmaps/sel_list_item_bkd"),
+                          ("font", "ui\\small_ui"), ("color", "#FFFFFFFF"), ("text_y", 1)],
+                         ['<on event="a" run="single prev cl item activated"/>',
+                          '<on event="start" run="single prev cl item activated"/>',
+                          '<on event="left_mouse" run="mouse emit accept event"/>',
+                          f'<child widget="{base}/row_text"/>'])
+    chk_children = [f'<child widget="{base}/spv3_skull_chk_{index}"/>' for index in range(16)]
+    lines += _widget(f"{base}/spv3_skulls_desc", [("width", 640), ("height", 480)],
+                     ['<child widget="main_menu/current_profile_name"/>',
+                      *chk_children,
+                      f'<child widget="{base}/spv3_skulls_right_item"/>'])
+    for index in range(16):
+        lines += _widget(f"{base}/spv3_skull_chk_{index}",
+                         [("controller", 1), ("left", 308), ("top", 84 + 20 * index), ("width", 19), ("height", 19)], [])
+    lines += _widget(f"{base}/spv3_skulls_right_item", [("controller", 1), ("left", 356), ("top", 84), ("width", 268),
+                                                        ("height", 280)],
+                     [f'<child widget="{base}/spv3_skulls_name"/>',
+                      f'<child widget="{base}/spv3_skulls_text"/>',
+                      f'<child widget="{base}/spv3_skulls_pic"/>',
+                      f'<child widget="{base}/spv3_skulls_bar"/>',
+                      f'<child widget="{base}/spv3_skulls_count"/>'])
+    lines += _widget(f"{base}/spv3_skulls_name", [("type", "text"), ("controller", 1), ("left", 356), ("top", 92),
+                                                  ("width", 260), ("height", 32), ("font", "ui\\large_ui"),
+                                                  ("color", "#FFFFFFFF")], [])
+    lines += _widget(f"{base}/spv3_skulls_text", [("type", "text"), ("controller", 1), ("left", 356), ("top", 126),
+                                                  ("width", 260), ("height", 60), ("font", "ui\\small_ui"),
+                                                  ("color", "#FFEEF4FA")], [])
+    lines += _widget(f"{base}/spv3_skulls_pic", [("controller", 1), ("left", 356), ("top", 192), ("width", 112),
+                                                 ("height", 104)], [])
+    lines += _widget(f"{base}/spv3_skulls_bar", [("controller", 1), ("left", 356), ("top", 306), ("width", 212),
+                                                 ("height", 14)], [])
+    lines += _widget(f"{base}/spv3_skulls_count", [("type", "text"), ("controller", 1), ("left", 356), ("top", 326),
+                                                   ("width", 212), ("height", 22), ("font", "ui\\small_ui"),
+                                                   ("color", "#FFE2EDF6")], [])
+    lines += _widget(f"{base}/spv3_skulls_button_bar", [("type", "column_list"), ("width", 640), ("height", 28),
+                                                        ("flags", "pass_unhandled_to_focused_child left_right_tabs_items")],
+                     [f'<child widget="{base}/button_toggle" x="362" y="1"/>',
+                      f'<child widget="{base}/button_back" x="504" y="1"/>'])
+    lines += _widget(f"{base}/button_toggle", [("type", "text"), ("width", 128), ("height", 24),
+                                               ("bitmap", "bitmaps/text_button_background"),
+                                               ("text", "TOGGLE"), ("font", "ui\\small_ui"),
+                                               ("color", "#FFFFFFFF"), ("align", "center"), ("text_y", 2)],
+                     ['<on event="a" run="port spv3 skulls toggle"/>',
+                      '<on event="start" run="port spv3 skulls toggle"/>',
+                      '<on event="left_mouse" run="mouse emit accept event"/>'])
+    lines += _widget(f"{base}/button_back", [("type", "text"), ("width", 128), ("height", 24),
+                                             ("bitmap", "bitmaps/text_button_background"),
+                                             ("text", "BACK"), ("font", "ui\\small_ui"),
+                                             ("color", "#FFFFFFFF"), ("align", "center"), ("text_y", 2)],
+                     ['<on event="a" run="mouse emit back event"/>',
+                      '<on event="start" run="mouse emit back event"/>',
+                      '<on event="left_mouse" run="mouse emit accept event"/>'])
+    return lines
 
 
 def _setup_option_screen(base: str, key: str, rows: list, fit: bool = False) -> list:
@@ -2218,8 +2362,8 @@ def _setup_option_screen(base: str, key: str, rows: list, fit: bool = False) -> 
                                            ("description", f"{base}/{key}_help")], children)
     lines += _widget(f"{base}/{key}_button_bar", [("type", "column_list"), ("width", 640), ("height", 28),
                                                  ("flags", "pass_unhandled_to_focused_child left_right_tabs_items")],
-                     ['<data input="common button bar update"/>', f'<child widget="{base}/{key}_button_ok" x="380" y="1"/>',
-                      '<child widget="common_button_cancel" x="510" y="1"/>'])
+                     ['<data input="common button bar update"/>', f'<child widget="{base}/{key}_button_ok" x="362" y="1"/>',
+                      '<child widget="common_button_cancel" x="504" y="1"/>'])
     lines += _button(f"{base}/{key}_button_ok", 1, ['<on event="a" run="port setup options save" back="true"/>',
                                                      '<on event="start" run="port setup options save" back="true"/>'])
     for index, (row_key, label, strings, _) in enumerate(rows):
@@ -2336,21 +2480,31 @@ def _lobby() -> list:
     lines += _widget(f"{base}/lobby_button_bar", [("type", "column_list"), ("width", 640), ("height", 28),
                                                   ("flags", "pass_unhandled_to_focused_child left_right_tabs_items")],
                      # (SWITCH TEAM first: hidden in a game without teams, which
-                     # moves the focus to the first shown, START NOW; at the end
-                     # it traps none)
-                     [f'<child widget="{base}/lobby_button_team" x="120" y="1"/>',
-                      f'<child widget="{base}/lobby_button_start" x="250" y="1"/>',
-                      f'<child widget="{base}/lobby_button_add" x="380" y="1"/>',
-                      f'<child widget="{base}/lobby_button_leave" x="510" y="1"/>'])
-    for key, caption, handlers in (
-        ("add", "ADD PLAYER", [f'<on event="a" run="port lobby add player" open="{base}/join4_screen"/>',
-                               f'<on event="start" run="port lobby add player" open="{base}/join4_screen"/>']),
-        ("team", "SWITCH TEAM", ['<on event="a" run="swap player team"/>', '<on event="start" run="swap player team"/>']),
-        ("start", "START NOW", ['<on event="a" run="net game speed start"/>',
-                                '<on event="start" run="net game speed start"/>']),
-        ("leave", "LEAVE", ['<on event="a" run="mouse emit back event"/>',
-                            '<on event="start" run="mouse emit back event"/>'])):
-        lines += _widget(f"{base}/lobby_button_{key}", [("type", "text"), ("width", 128), ("height", 24),
+                     # moves the focus to the first shown, START NOW; SPV3 host
+                     # co-op exposes CHANGE MAP and SERVER SETTINGS without leaving)
+                     [f'<child widget="{base}/lobby_button_change_map" x="8" y="1"/>',
+                      f'<child widget="{base}/lobby_button_server_settings" x="132" y="1"/>',
+                      f'<child widget="{base}/lobby_button_team" x="152" y="1"/>',
+                      f'<child widget="{base}/lobby_button_start" x="290" y="1"/>',
+                      f'<child widget="{base}/lobby_button_add" x="412" y="1"/>',
+                      f'<child widget="{base}/lobby_button_leave" x="538" y="1"/>'])
+    for key, caption, width, handlers in (
+        ("change_map", "CHANGE MAP", 114, [
+            f'<on event="a" run="port lobby change map" open="{MT}/mp_map_select/mp_map_select_screen"/>',
+            f'<on event="start" run="port lobby change map" open="{MT}/mp_map_select/mp_map_select_screen"/>',
+        ]),
+        ("server_settings", "SERVER SETTINGS", 148, [
+            f'<on event="a" run="port lobby server settings" open="{MT}/server_settings/server_settings_screen"/>',
+            f'<on event="start" run="port lobby server settings" open="{MT}/server_settings/server_settings_screen"/>',
+        ]),
+        ("add", "ADD PLAYER", 116, [f'<on event="a" run="port lobby add player" open="{base}/join4_screen"/>',
+                                    f'<on event="start" run="port lobby add player" open="{base}/join4_screen"/>']),
+        ("team", "SWITCH TEAM", 128, ['<on event="a" run="swap player team"/>', '<on event="start" run="swap player team"/>']),
+        ("start", "START NOW", 112, ['<on event="a" run="net game speed start"/>',
+                                     '<on event="start" run="net game speed start"/>']),
+        ("leave", "LEAVE", 94, ['<on event="a" run="mouse emit back event"/>',
+                                 '<on event="start" run="mouse emit back event"/>'])):
+        lines += _widget(f"{base}/lobby_button_{key}", [("type", "text"), ("width", width), ("height", 24),
                                                        ("bitmap", "bitmaps/text_button_background"),
                                                        ("text", caption), ("font", "ui\\small_ui"),
                                                        ("color", "#FFFFFFFF"), ("align", "center"), ("text_y", 2)],
