@@ -30,32 +30,29 @@ Windows, Android and web browsers.
 
 ## Getting started
 
-## OpenCE Launcher (`spv3.4` branch — `v3.4.17`)
+## OpenCE Launcher (`spv3.4` branch — `v3.5.0`)
 
 ### What OpenCE Launcher adds to OpenCE
 
-**OpenCE Launcher `v3.4.17`** refines SPV3.4 menu readability and Co-op lobby UX: bright `#F7FCFF` menu labels with a subtle slate drop-shadow over deeper silver-blue bokeh, official floating SPV3 highlight focus bars (solid left bar + translucent gap + frosted pill + `||` right ticks), full 3-slice pill button stretching with `>= 10px` Lobby and `>= 14px` setup button gaps, swapping the Co-op Lobby `SKULLS` button for `SERVER SETTINGS` (`APPLY`/`CANCEL` round-trip back to live lobby), and replacing the rainbow-striped `quitdialog` bitmap with a smooth frosted steel-blue SPV3 Quit / Launchpad modal — building on `v3.4.16` (studio bokeh menu backdrops, 10 Server Setup rows, solo-matched Co-op & Firefight `SKULLS` screen, lifted 4-grenade HUD, and `mux_msb` meter fix), `v3.4.15` (official frosted SPV3 menu styling, Campaign mission tabs, 8-arena Firefight hosting flow, 15-skull & Firefight Skulls configurator, team-colored MRT VISR, and non-swaying 13-layer visor), `v3.4.14` (Dec 15 SPV3.4 Firefight update), `v3.4.13`'s loose scenery anti-freeze, explosion corpse cross-cluster visibility, symmetrical SPV3 HUD/vehicle HUD layout, and centered `LAUNCHPAD` Escape-Quit dialogs, `v3.4.12`'s moveable scenery collision/co-op sync, `v3.4.11`'s Co-op Firefight lives & Game Over fixes, `v3.4.10`'s Linux CI test fix, `v3.4.9`'s POSIX `_stricmp`/`_strnicmp` fix, `v3.4.8`'s Android `SDL_PumpEvents` guard, and `v3.4.7`'s fixes for mode-isolation, Lua 5.4.9 sandbox, cache/tag validation, OpenSauce/physics, co-op sync, and Launchpad/menu edge cases on top of upstream **`OpenCE 1.0.9`** (`eb443518`) on the dedicated `spv3.4` branch, with an SPV3.4-focused Launchpad experience, QTypePro vector typography & remastered native SPV3 Co-op/Multiplayer/Lobby/Browser/Quit menus, SHB high-res HUD, full 13-bitmap Visor & post-processing stack, canonical 19-rig Ragdoll Physics + loose props + swaying plants + `[transform_fix]`, online SPV3 Co-op & Firefight, and Phase 1 sub-engine isolation, while keeping Original Xbox and stock OpenCE 1.0.9 modes isolated:
+**OpenCE Launcher `v3.5.0`** rebases/syncs the launcher onto upstream **OpenCE 1.1.0** (`f723d523`: redesigned server browser, lobbies, and postgame map voting, Original 10-row vs Modern 5-row filmstrip map selector, 5-subpage Video Settings, Headhunter gametype, Starting Grenades, Mod Hi-Res HUD, Faster Shadows 3, Protocol 46, and `OpenCE.exe` / `opence` primary binaries with `halo.exe` / `halo` launcher shims), cleanly separates SPV3.4 menus into dedicated `port/assets/menus/spv3/` XML definitions (keeping OpenCE 1.1.0 and Original Xbox menus untouched), and assigns SPV3 co-op distributed sync messages to `113`/`114` — building on `v3.4.17` (SPV3 text readability, official floating focus bars, pill stretching, widened button gaps, Lobby `SERVER SETTINGS`, frosted steel-blue Quit modal), `v3.4.16`, `v3.4.15`, `v3.4.14`, `v3.4.13`, `v3.4.12`, `v3.4.11`, and `v3.4.7`–`v3.4.10`, while keeping Original Xbox and stock OpenCE 1.1.0 modes isolated:
 
 - **Unified Launchpad & SPV3.4 Installer:** Choose between **Original Xbox**, **OpenCE**, and **Halo SPV3.4** at startup — even before any `.map` files are installed — with built-in `.iso`/`.xiso` extraction, direct `.zip`/existing-folder SPV3.4 linking into `spv34_maps/`, ZIP64/deflate-bomb hardening, and clean Launchpad source cache resets.
-- **High-Res QType Typography & Remastered SPV3 Menus:** Renders SPV3 typography with runtime `QTypePro-CondBook.ttf` vector fonts, sharp metric-scaled glyph clipping, and SPV3-styled Co-op/Multiplayer hub, Server Browser, Lobby, and Quit modal menus alongside native `ui.yelo` screens (including `<missing string>` boot intro cleanup and native SPV3 hardware cursor support).
-- **SHB High-Res HUD, Visor & Cross-Platform GLSL Effects:** Supports SPV3 high-res SHB HUD schematics, restored weapon pickup icons/prompts, 13-bitmap HudV5 Visor overlay with framerate-independent sway, **DOOM Mode** (`doom.bin`), **Photo Mode** (`photo.bin`), 6 **SPV3 Quality Presets**, Volumetrics, Screen-Space Reflections (SSR), Adaptive HDR, MXAO, DoF, Motion Blur, Lens Flare/Dirt, CAS Sharpening, Film Grain, Debanding, Colorblind Daltonization, and VISR/Thermal/Reflex/Sprint post-processing.
+- **Dedicated SPV3.4 XML Menus & QType Typography:** Renders SPV3 typography with runtime `QTypePro-CondBook.ttf` vector fonts and dedicated `port/assets/menus/spv3/` XML screens (`lobby`, `server_settings`, `mp_map_select`, `difficulty_select`, `quit_select`) without altering OpenCE 1.1.0 or Original Xbox menus.
+- **SHB High-Res HUD, Visor & Cross-Platform GLSL Effects:** Supports SPV3 high-res SHB HUD schematics, restored weapon pickup icons/prompts, 13-bitmap HudV5 Visor overlay, **DOOM Mode** (`doom.bin`), **Photo Mode** (`photo.bin`), 6 **SPV3 Quality Presets**, Volumetrics, Screen-Space Reflections (SSR), Adaptive HDR, MXAO, DoF, Motion Blur, Lens Flare/Dirt, CAS Sharpening, Film Grain, Debanding, Colorblind Daltonization, and VISR/Thermal/Reflex/Sprint post-processing.
 - **Canonical 19-Rig Ragdoll Physics, World Physics & `[transform_fix]`:** Simulates canonical SPV3 body weights across 19 rigs alongside loose scenery props, swaying flora/plants, detonation wakeups, strict C89/NaN-safe solvers, checkpoint/save-state resets, and OpenSauce unit-transform guards.
-- **Native OpenSauce (`.yelo`), Dual Lua 5.4.9 & SPV3.4 Co-op/Firefight:** Runs prefix-free `.yelo` and SPV3.4 maps with 64 MiB tag caching, OpenSauce HS globals/functions, sandboxed Chimera (`ce_lua_vmem`) & `opence.*` Lua 5.4.9 scripts, and synced SPV3.4 Co-op Campaign + Firefight (auto-detected across all SPV3 Firefight arenas, with Co-op `FIREFIGHT OPTIONS` for mode/skulls/skull-less/gametype/shared lives, remote Co-op Health Regen, teammate flashlight mirroring, and 4-frame Friendly Fire toggle state).
-- **Full OpenCE 1.0.9 Parity in Xbox & OpenCE Modes:** Includes Network Protocol 45 capability negotiation (43/44/45 crossplay), PCSS/Fast Modern Soft shadows, Draw Distance (`1024`/`2048`/`4096`), SDR/HDR Bloom, Forge Phase 1, Discord Rich Presence, LAN Connect by IP, Enemy Vehicle Entry, OP moderation, and CE Restart Game fixes.
+- **Native OpenSauce (`.yelo`), Dual Lua 5.4.9 & SPV3.4 Co-op/Firefight:** Runs prefix-free `.yelo` and SPV3.4 maps with 64 MiB tag caching, OpenSauce HS globals/functions, sandboxed Chimera (`ce_lua_vmem`) & `opence.*` Lua 5.4.9 scripts, and synced SPV3.4 Co-op Campaign + Firefight.
+- **Full OpenCE 1.1.0 Parity in Xbox & OpenCE Modes:** Includes Network Protocol 46 (43/44/45/46 crossplay), redesigned Lobby & Filmstrip Map Selection, Headhunter, Mod `.hires.png` HUD, Faster Shadows 3, and Discord Rich Presence.
 - **Automatic Launcher Update Notices:** Official CI builds check `SutlabSol/OpenCE-Launcher` at launch and prompt users to download and apply updates when a newer build is published.
 
-<p align="center">
-  <img src="docs/images/launchpad.jpg" alt="OpenCE Launchpad" width="760" />
-</p>
-<p align="center"><em>OpenCE Launchpad title selector for Original Xbox, OpenCE, and Halo SPV3 with Content Setup</em></p>
+1. Download a [**release build**](https://github.com/SutlabSol/OpenCE-Launcher/releases) for your platform.
+2. Start `OpenCE.exe` on Windows, `opence` on Linux, or install `OpenCE.apk` on Android — the pre-engine **OpenCE Launchpad** opens with procedural artwork and a **Content Setup** flow (existing shortcuts to `halo.exe` / `halo` continue to launch `OpenCE`).
+3. Click an uninstalled **Original Xbox** / **OpenCE** card to select your Xbox Halo disc image (`.iso` or `.xiso`) to extract `maps/`, or click **SPV3** to open the SPV3 Installer (`SPV3 .ZIP` / `SPV3 FOLDER` + `EXTRACT`).
 
-<p align="center">
-  <img src="docs/images/spv3-menu.jpg" alt="Halo SPV3 native main menu" width="760" />
-</p>
-<p align="center"><em>Halo SPV3 native main menu with Campaign, Firefight, Co-op / Multiplayer, Customization, and Settings</em></p>
+**Upgrading an existing installation**
 
-1. Start `halo.exe` on Windows, `halo` on Linux, or the Android app — the pre-engine **OpenCE Launchpad** opens with procedural artwork and a **Content Setup** flow (no `.map` files required).
-2. Click an uninstalled **Original Xbox** / **OpenCE** card to select your Xbox Halo disc image (`.iso` or `.xiso`) to extract `maps/`, or click **SPV3** to open the SPV3 Installer (`SPV3 .ZIP` / `SPV3 FOLDER` + `EXTRACT`).
+On Windows and Linux, close the game and extract the whole release over your existing installation. Keep both executables. Existing shortcuts and scripts can still start `halo.exe` or `halo`, which launches OpenCE from the same folder. Your maps, settings and saves stay where they are. The updater needs write access to the game folder. You can run the game from a folder you own without administrator rights.
+
+To roll back on desktop, close the game and restore the previous release together with its matching libraries. On Android, install the signed update over the existing app. Uninstalling the app deletes its data.
 
 Xbox data goes in `maps`. Custom Edition, OpenSauce, SPV3, and MCC content use their own folders:
 
@@ -167,7 +164,7 @@ See the [Custom Edition guide](docs/custom_edition_caches.md) for format support
 
 - **Online co-op campaign:** with settings for friendly fire, player collisions and the number of enemies as a multiplier based on per player or static. 
 
-- **New gametypes:** SWAT, Infection, Gun Game and Hardcore (Slayer, CTF, Oddball and King), in Select Gametype's OPENCE bank; Edit Gametypes' OPENCE OPTIONS gives any gametype their rules ([port/linux/README.md](port/linux/README.md), "OpenCE gametypes").
+- **New gametypes:** SWAT, Infection, Gun Game, Headhunter and Hardcore (Slayer, CTF, Oddball and King), in Select Gametype's OPENCE bank; Edit Gametypes' OPENCE OPTIONS gives any gametype their rules ([port/linux/README.md](port/linux/README.md), "OpenCE gametypes").
 
 - **Voice & text chat:** push to talk (V) or an open microphone (can be changed in the menu's audio settings). Press T for text chat.
 
@@ -197,7 +194,7 @@ Downloaded MCC packages are validated before use. **Download Maps** controls whe
 
 ### Dedicated servers
 
-Run `halo --server` (`halo.exe --server` on Windows). Dedicated servers support Xbox, Custom Edition and MCC maps, including MCC campaign co-op. Use `sv_maps` to list available maps and their paths.
+Run `opence --server` (`OpenCE.exe --server` on Windows). Dedicated servers support Xbox, Custom Edition and MCC maps, including MCC campaign co-op. Use `sv_maps` to list available maps and their paths.
 
 See the [dedicated server guide](docs/dedicated_server.md) for setup, rotations, administration and deployment. OpenCE also documents [Zenith Hosting](https://zenith.hosting/host/opence) for managed dedicated servers.
 
@@ -229,9 +226,12 @@ Settings include display and frame-rate options, FOV, smooth motion, controller 
 | HIGH-RES HUD, HIGH-RES TEXT | The HUD from hand-drawn redraws at 8x the size, and text in the Overpass font, sharp at any resolution | On |
 
 **Dynamic lighting and dynamic shadows**
+
+| Option | What it does | Default |
+| --- | --- | --- |
 | DYNAMIC LIGHTING | Choose which projectiles, muzzle flashes, shields and vehicles light nearby surfaces under Video Setup → Graphics → Dynamic Lighting | Off |
 | SHADOW MODE | Under Graphics → Shadows on desktop, choose Hard for crisp edges or Soft for filtered edges. Enabled lights can cast shadows across objects and level geometry. The mode takes effect on the next map load | Classic |
-| SHADOW RESOLUTION | Classic object shadows scale up to 1024 pixels. Hard and Soft offer 128, 256, 512, 1024, or 2048 per side | 128 |
+| SHADOW RESOLUTION | Classic object shadows scale up to 1024 pixels. Hard and Soft offer 128, 256, 512, 1024 or 2048 pixels per side | 128 |
 | SUN SHADOWS, DISTANT SUN SHADOWS | Cast shadows in the direction of the map’s sun. Distant Sun Shadows extends their reach, including when zoomed in | Off |
 
 **Extras**
