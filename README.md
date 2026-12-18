@@ -30,11 +30,11 @@ Windows, Android and web browsers.
 
 ## Getting started
 
-## OpenCE Launcher (`spv3.4` branch — `v3.5.1`)
+## OpenCE Launcher (`spv3.4` branch — `v3.5.2`)
 
 > **Beta / WIP**: Active development build integrating SPV3.4 + Yelo features atop OpenCE 1.1.0.
 
-**OpenCE Launcher `v3.5.1`** fixes the `custom_edition_loading_read()` 64-bit file-offset callback signature mismatch on SPV3 `.yelo` loading after **`v3.5.0`** rebased/synced the launcher onto upstream **OpenCE 1.1.0** (`f723d523`: redesigned server browser, lobbies, and postgame map voting, Original 10-row vs Modern 5-row filmstrip map selector, 5-subpage Video Settings, Headhunter gametype, Starting Grenades, Mod Hi-Res HUD, Faster Shadows 3, Protocol 46, and `OpenCE.exe` / `opence` primary binaries with `halo.exe` / `halo` launcher shims), cleanly separating SPV3.4 menus into dedicated `port/assets/menus/spv3/` XML definitions (keeping OpenCE 1.1.0 and Original Xbox menus untouched), and assigning SPV3 co-op distributed sync messages to `113`/`114` — building on `v3.4.17` (SPV3 text readability, official floating focus bars, pill stretching, widened button gaps, Lobby `SERVER SETTINGS`, frosted steel-blue Quit modal), `v3.4.16`, `v3.4.15`, `v3.4.14`, `v3.4.13`, `v3.4.12`, `v3.4.11`, and `v3.4.7`–`v3.4.10`, while keeping Original Xbox and stock OpenCE 1.1.0 modes isolated:
+**OpenCE Launcher `v3.5.2`** restores SPV3 Co-op Select Map / Difficulty row focus-bar rendering, tab header visibility, and single-panel preview layout while guarding OpenCE 1.1.0's gametype list/editor draw hooks away from SPV3 and Original Xbox modes — building on `v3.5.1` (`custom_edition_loading_read` 64-bit callback fix) and `v3.5.0` (OpenCE 1.1.0 `f723d523` merge with `OpenCE.exe` + `halo.exe` shims, `113`/`114` wire messages, and dedicated `port/assets/menus/spv3/` XML separation), plus `v3.4.17`–`v3.4.7`, while keeping Original Xbox and stock OpenCE 1.1.0 modes isolated:
 
 - **Unified Launchpad & SPV3.4 Installer:** Choose between **Original Xbox**, **OpenCE**, and **Halo SPV3.4** at startup — even before any `.map` files are installed — with built-in `.iso`/`.xiso` extraction, direct `.zip`/existing-folder SPV3.4 linking into `spv34_maps/`, ZIP64/deflate-bomb hardening, and clean Launchpad source cache resets.
 - **Dedicated SPV3.4 XML Menus & QType Typography:** Renders SPV3 typography with runtime `QTypePro-CondBook.ttf` vector fonts and dedicated `port/assets/menus/spv3/` XML screens (`lobby`, `server_settings`, `mp_map_select`, `difficulty_select`, `quit_select`) without altering OpenCE 1.1.0 or Original Xbox menus.

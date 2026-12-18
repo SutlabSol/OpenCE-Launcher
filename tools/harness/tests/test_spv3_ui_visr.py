@@ -139,6 +139,16 @@ def test_spv3_skulls_and_lobby_menus_exist():
     assert '"port spv3 lobby update"' in menu_funcs
     assert "launchpad_is_spv3_theme_active() || menu_tags_xbox_quit_only()" in function(menu_funcs, "pc_menu_map_selection_active")
     assert "launchpad_is_spv3_theme_active() || menu_tags_xbox_quit_only()" in function(menu_funcs, "pc_menu_lobby_scroll")
+    assert "launchpad_is_spv3_theme_active() || menu_tags_xbox_quit_only()" in function(menu_funcs, "gametype_selection_list")
+    assert "launchpad_is_spv3_theme_active() || menu_tags_xbox_quit_only()" in function(menu_funcs, "gametype_editor_page")
+    rows_fn = function(menu_funcs, "map_kind_rows_update")
+    assert "pc_menu_map_selection_active" in rows_fn
+    assert "list_item_arrows" in rows_fn
+    assert "scroll_up_button" in rows_fn
+    desc_fn = function(menu_funcs, "map_description_show")
+    assert "replay_level_right_name" in desc_fn
+    assert "replay_level_right_data" in desc_fn
+    assert "mcc_folder_name" in desc_fn
     map_sel_c = read("port/linux/game/menu_map_selection.c")
     assert "launchpad_is_spv3_theme_active() || menu_tags_xbox_quit_only()" in function(map_sel_c, "menu_map_selection_rows")
     menu_tags = read("port/linux/game/menu_tags.c")

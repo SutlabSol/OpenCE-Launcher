@@ -1186,17 +1186,23 @@ static struct
 	short level;
 } map_list;
 
+static struct widget_instance *map_kind_chosen_list;
+static void (*map_kind_chosen_text)(short entry, wchar_t *text);
+static short map_kind_chosen_entry = NONE;
+boolean pc_menu_map_selection_active(struct widget_instance *screen);
+
 static short map_kind_rows_update(struct widget_instance *list, short *first, short count,
 	void (*entry_text)(short entry, wchar_t *text))
 {
 	boolean own_screen = map_own_list(list);
+	boolean custom_draw = !own_screen && pc_menu_map_selection_active(list->parent);
 	short rows = own_screen ? CUSTOM_MAP_LIST_ROWS : menu_map_selection_rows();
 	short shown = (short)MIN(count, rows);
 	short row = focused_row(list), index = 0;
 	short focused_entry;
 	struct widget_instance *child;
 
-	if (!own_screen)
+	if (custom_draw)
 	{
 		visible_set(list->child, FALSE);
 		if (!count)
@@ -1213,6 +1219,17 @@ static short map_kind_rows_update(struct widget_instance *list, short *first, sh
 		focus_row(list, ++row);
 	}
 	focused_entry = row < 1 || row > shown ? NONE : (short)(*first + row - 1);
+	if (!custom_draw && !own_screen)
+	{
+		if (map_kind_chosen_list != list || map_kind_chosen_text != entry_text)
+		{
+			map_kind_chosen_list = list;
+			map_kind_chosen_text = entry_text;
+			map_kind_chosen_entry = NONE;
+		}
+		if (focused_entry != NONE)
+			map_kind_chosen_entry = focused_entry;
+	}
 	for (child = list->child; child; child = child->next, index++)
 	{
 		wchar_t text[ROW_TEXT_LENGTH];
@@ -1226,28 +1243,30 @@ static short map_kind_rows_update(struct widget_instance *list, short *first, sh
 		{
 			entry_text((short)(*first + index - 1), text);
 			text_set(named(child, "list_item_text", 0), text);
-			if (own_screen && (child->animation.number_of_sprite_frames == 2 || child->animation.number_of_sprite_frames == 3))
+			if (!custom_draw && (child->animation.number_of_sprite_frames == 2 || child->animation.number_of_sprite_frames == 3))
 			{
-				short chosen = focused_entry == NONE ? map_list.chosen : focused_entry;
+				short chosen = own_screen ? (focused_entry == NONE ? map_list.chosen : focused_entry) :
+					map_kind_chosen_entry;
 
 				child->animation.current_frame_index = *first + index - 1 == chosen ? 1 : 0;
 			}
 		}
-		if (own_screen)
+		if (!custom_draw)
 		{
+			visible_set(named(child, "list_item_arrows", 0), !own_screen && child == list->focused_child);
 			visible_set(named(child, "scroll_up_button", 0), FALSE);
 			visible_set(named(child, "scroll_down_button", 0), FALSE);
 		}
 	}
 	/* (Edit Gametypes starts with Create New and Delete, then OK and Back) */
-	if (!own_screen && child && child->child && !strcmp(list->name, "playlist_select_list"))
+	if (custom_draw && child && child->child && !strcmp(list->name, "playlist_select_list"))
 	{
 		visible_set(child->child->next, count > 0);
 		visible_set(named(child, "playlist_button_ok", 0), count > 0);
 		if (!count && (!child->focused_child || !child->focused_child->visible))
 			focus_row(child, 0);
 	}
-	else if (!own_screen && child && child->child)
+	else if (custom_draw && child && child->child)
 	{
 		struct widget_instance *ok = child->child;
 
@@ -1296,7 +1315,20 @@ static void custom_multiplayer_map_text(short map, wchar_t *text)
 static void map_description_show(struct widget_instance *description, short map)
 {
 	struct widget_instance *widget;
+	short marker;
 
+	visible_set(named(description, "mcc_folder_name", 0), FALSE);
+	visible_set(named(description, "mcc_folder_help", 0), FALSE);
+	visible_set(named(description, "replay_level_right_name", 0), FALSE);
+	visible_set(named(description, "replay_level_right_pic", 0), FALSE);
+	visible_set(named(description, "replay_level_right_data", 0), FALSE);
+	visible_set(named(description, "mp_map_right_name", 0), map != NONE);
+	visible_set(named(description, "mp_map_right_pic", 0), map != NONE);
+	visible_set(named(description, "mp_map_right_data", 0), map != NONE);
+	for (marker = 0; marker < 3; marker++)
+		visible_set(named(description, "difficulty_indicator", marker), FALSE);
+	if (map == NONE)
+		return;
 	if ((widget = named(description, "mp_map_right_name", 0)) != NULL)
 		widget->parameters.text_box.string_list_index = map;
 	if ((widget = named(description, "mp_map_right_pic", 0)) != NULL)
@@ -4168,6 +4200,9 @@ static boolean server_settings_from_lobby;
 void spv3_menu_reset_for_mode_switch(void)
 {
 	csmemset(&map_list, 0, sizeof(map_list));
+	map_kind_chosen_list = NULL;
+	map_kind_chosen_text = NULL;
+	map_kind_chosen_entry = NONE;
 	csmemset(&level_list, 0, sizeof(level_list));
 	csmemset(&mcc_solo_list, 0, sizeof(mcc_solo_list));
 	csmemset(&mcc_solo_browser, 0, sizeof(mcc_solo_browser));
@@ -5399,6 +5434,8 @@ static void gametype_rules_text(long profile_index, wchar_t *text, short size)
 /* only the PC selector replaces the bank spinner and scroll buttons with tabs */
 static boolean gametype_selection_list(struct widget_instance *list)
 {
+	if (launchpad_is_spv3_theme_active() || menu_tags_xbox_quit_only())
+		return FALSE;
 	return list->name && (!strcmp(list->name, "gametype_select_list_2") ||
 		!strcmp(list->name, "playlist_select_list")) && pc_menu_tag(list->definition_tag_index);
 }
@@ -11507,7 +11544,7 @@ static boolean gametype_editor_page(struct widget_instance *list)
 	};
 	short i;
 
-	if (gametype_edit.setup || !list->name)
+	if (launchpad_is_spv3_theme_active() || menu_tags_xbox_quit_only() || gametype_edit.setup || !list->name)
 		return FALSE;
 	for (i = 0; i < NUMBEROF(pages); i++)
 		if (!strcmp(list->name, pages[i]))
