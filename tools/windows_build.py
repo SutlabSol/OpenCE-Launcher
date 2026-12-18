@@ -172,7 +172,7 @@ def windows_resources(name: str = "OpenCE") -> Path:
     if not number.isdigit():
         number = "0"
     version = os.environ.get("HALO_BUILD_VERSION", "")
-    numeric = f"3,5,0,{number}"
+    numeric = f"3,5,1,{number}"
     if version:
         major, minor, patch, _ = version_key(version)
         numeric = f"{major},{minor},{patch},{number}"

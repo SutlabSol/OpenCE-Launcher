@@ -168,7 +168,7 @@ static int custom_edition_file_read(
 The file's usual reader is also used by asynchronous resource requests. */
 static int custom_edition_loading_read(
 	void *context,
-	uint32_t offset,
+	uint64_t offset,
 	uint32_t size,
 	void *buffer)
 {
