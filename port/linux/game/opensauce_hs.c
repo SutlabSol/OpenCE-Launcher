@@ -22,11 +22,13 @@ and yelo scenario initialization for OpenCE.
 #include "tag_files/tag_groups.h"
 #include "bitmaps/bitmap_group.h"
 #include "main/main.h"
+#include "rasterizer/rasterizer.h"
 #include "rasterizer/rasterizer_console_vars.h"
 #include "units/units.h"
 
 #include "cache_file_formats.h"
 #include "cache_subengine.h"
+#include "custom_edition_cache.h"
 #include "mcc_grenades.h"
 #include "opensauce_bsp_sets.h"
 #include "opensauce_hs.h"
@@ -92,6 +94,7 @@ enum opensauce_pp_kind
 	_opensauce_pp_kind_ctn,
 	_opensauce_pp_kind_rain,
 	_opensauce_pp_kind_vignette,
+	_opensauce_pp_kind_skulls_ui,
 };
 
 extern boolean tag_index_is_group(long tag_index, long group_tag);
@@ -190,9 +193,25 @@ static char const *const opensauce_visor_bitmap_names[OPENSAUCE_VISOR_LAYER_COUN
 	"cmt\\postprocess\\gameplay\\spv3_2_hud_visor_fx\\spv3_2_hud_visor\\buttomvisorholo(1,8)",
 	"cmt\\postprocess\\gameplay\\spv3_2_hud_visor_fx\\textures\\alert"
 };
+static char const *const opensauce_lumoria_visor_bitmap_names[OPENSAUCE_VISOR_LAYER_COUNT] = {
+	"cmt\\postprocess\\gameplay\\spv3_2_hud_visor_fx\\textures\\lum_tophelmetbit(1,8)",
+	"cmt\\postprocess\\gameplay\\spv3_2_hud_visor_fx\\textures\\lum_buttomlefthelmetbit(4,4)",
+	"cmt\\postprocess\\gameplay\\spv3_2_hud_visor_fx\\textures\\lum_buttomrighthelmetbit(4,4)",
+	"cmt\\postprocess\\gameplay\\spv3_2_hud_visor_fx\\spv3_2_hud_visor\\buttomhelmetbit(1,4)",
+	"cmt\\postprocess\\gameplay\\spv3_2_hud_visor_fx\\textures\\lum_topvisorlines(1,4)",
+	"cmt\\postprocess\\gameplay\\spv3_2_hud_visor_fx\\textures\\lum_buttomleftvisorlines(2,2)",
+	"cmt\\postprocess\\gameplay\\spv3_2_hud_visor_fx\\textures\\lum_buttomrightvisorlines(2,2)",
+	"cmt\\postprocess\\gameplay\\spv3_2_hud_visor_fx\\spv3_2_hud_visor\\buttomvisorlines(3,4)",
+	"cmt\\postprocess\\gameplay\\spv3_2_hud_visor_fx\\textures\\lum_topvisorholo(1,4)",
+	"cmt\\postprocess\\gameplay\\spv3_2_hud_visor_fx\\textures\\lum_buttomleftvisorholo(2,2)",
+	"cmt\\postprocess\\gameplay\\spv3_2_hud_visor_fx\\textures\\lum_buttomrightvisorholo(2,2)",
+	"cmt\\postprocess\\gameplay\\spv3_2_hud_visor_fx\\spv3_2_hud_visor\\buttomvisorholo(1,8)",
+	"cmt\\postprocess\\gameplay\\spv3_2_hud_visor_fx\\textures\\alert2"
+};
 static long opensauce_visor_bitmap_tags[OPENSAUCE_VISOR_LAYER_COUNT] = {
 	NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE
 };
+static boolean opensauce_hud_is_lumoria = FALSE;
 static long opensauce_aa_icons_bitmap_tag = NONE;
 static long opensauce_ctn_bitmap_tag = NONE;
 static long opensauce_lens_dirt_bitmap_tag = NONE;
@@ -206,6 +225,13 @@ static boolean opensauce_saved_motion_sensor = TRUE;
 static real opensauce_saved_f1 = 0.0f;
 static short opensauce_aa_effect_index = NONE;
 static short opensauce_hud_effect_index = NONE;
+static short opensauce_rain_effect_index = NONE;
+static real opensauce_rain_frequency = 0.0f;
+static short opensauce_skulls_effect_index = NONE;
+static short opensauce_skulls_instance_index = NONE;
+static unsigned long opensauce_skulls_ui_mask = 0UL;
+static long opensauce_checkmark_bitmap_tag = NONE;
+static boolean opensauce_skulls_ui_session_touched = FALSE;
 static long opensauce_aa_icon_index = 0L;
 static real opensauce_hud_walk = 0.0f;
 static real opensauce_ctn_time = 0.0f;
@@ -391,8 +417,16 @@ static void opensauce_load_efpc_effects(
 		name[31] = '\0';
 		if (opensauce_aa_effect_index == NONE && opensauce_stristr(name, "aa_icon"))
 			opensauce_aa_effect_index = (short)i;
-		else if (opensauce_hud_effect_index == NONE && opensauce_stristr(name, "spv3_hud"))
+		else if (opensauce_hud_effect_index == NONE &&
+			(opensauce_stristr(name, "spv3_hud") || opensauce_stristr(name, "lumoria_hud")))
+		{
 			opensauce_hud_effect_index = (short)i;
+			opensauce_hud_is_lumoria = opensauce_stristr(name, "lumoria") ? TRUE : FALSE;
+		}
+		else if (opensauce_rain_effect_index == NONE && opensauce_stristr(name, "rain"))
+			opensauce_rain_effect_index = (short)i;
+		else if (opensauce_skulls_effect_index == NONE && opensauce_stristr(name, "skull"))
+			opensauce_skulls_effect_index = (short)i;
 	}
 }
 
@@ -463,6 +497,12 @@ static void opensauce_load_efpc_instances(
 			kind = _opensauce_pp_kind_rain;
 		else if (opensauce_stristr(name, "vignette"))
 			kind = _opensauce_pp_kind_vignette;
+		else if (opensauce_stristr(name, "skulls_ui") || opensauce_stristr(name, "skull"))
+		{
+			kind = _opensauce_pp_kind_skulls_ui;
+			if (opensauce_skulls_instance_index == NONE)
+				opensauce_skulls_instance_index = (short)i;
+		}
 		opensauce_pp_effects[i].kind = kind;
 	}
 }
@@ -681,6 +721,8 @@ void opensauce_spv3_skulls_unpack(
 long opensauce_spv3_get_skulls_mask(
 	void)
 {
+	if (opensauce_map_is_main_menu && !opensauce_skulls_ui_session_touched)
+		return config_integer("spv3.skulls_mask") & 0x7FFFL;
 	if (opensauce_persistence_ready && cache_subengine_is_spv3())
 		return opensauce_spv3_skulls_pack();
 	return config_integer("spv3.skulls_mask") & 0x7FFFL;
@@ -863,6 +905,14 @@ static void opensauce_reset_runtime_state(
 	opensauce_ui_widget_count = 0;
 	opensauce_aa_effect_index = NONE;
 	opensauce_hud_effect_index = NONE;
+	opensauce_rain_effect_index = NONE;
+	opensauce_rain_frequency = 0.0f;
+	opensauce_skulls_effect_index = NONE;
+	opensauce_skulls_instance_index = NONE;
+	opensauce_skulls_ui_mask = 0UL;
+	opensauce_checkmark_bitmap_tag = NONE;
+	opensauce_skulls_ui_session_touched = FALSE;
+	opensauce_hud_is_lumoria = FALSE;
 	opensauce_aa_icon_index = 0L;
 	opensauce_hud_walk = 0.0f;
 	opensauce_ctn_time = 0.0f;
@@ -932,6 +982,7 @@ void opensauce_map_reset_for_restart(
 	opensauce_aa_icon_index = 0L;
 	opensauce_hud_walk = 0.0f;
 	opensauce_ctn_time = 0.0f;
+	opensauce_rain_frequency = 0.0f;
 	opensauce_pp_bloom_max_color[0] = 1.0f;
 	opensauce_pp_bloom_max_color[1] = 1.0f;
 	opensauce_pp_bloom_max_color[2] = 1.0f;
@@ -1095,9 +1146,18 @@ void opensauce_map_on_load(
 			long saved_skulls;
 			long saved_custom;
 
-			saved_skulls = config_integer("spv3.skulls_mask");
-			opensauce_spv3_skulls_unpack(saved_skulls);
-			opensauce_last_skulls_mask = opensauce_spv3_skulls_pack();
+			saved_skulls = config_integer("spv3.skulls_mask") & 0x7FFFL;
+			if (opensauce_map_is_main_menu)
+			{
+				/* ui.yelo bangbangtime accumulates on top of speed_hack_log_level
+				   without zeroing it first; leave it 0 in the menu. */
+				opensauce_last_skulls_mask = saved_skulls;
+			}
+			else
+			{
+				opensauce_spv3_skulls_unpack(saved_skulls);
+				opensauce_last_skulls_mask = opensauce_spv3_skulls_pack();
+			}
 
 			saved_custom = config_integer("spv3.customization_flags");
 			if ((saved_custom & 0x40000000L) != 0)
@@ -1134,6 +1194,20 @@ void opensauce_map_dispose(
 		rasterizer_debug_options.f[1] = opensauce_saved_f1;
 		opensauce_initc_saved = FALSE;
 	}
+	if (cache_subengine_is_spv3() && opensauce_map_is_active &&
+		opensauce_persistence_ready && opensauce_map_is_main_menu)
+	{
+		long cur_skulls = opensauce_spv3_skulls_pack();
+		char buf[32];
+
+		if (cur_skulls != opensauce_last_skulls_mask &&
+			(cur_skulls != 0L || opensauce_skulls_ui_session_touched))
+		{
+			opensauce_last_skulls_mask = cur_skulls;
+			snprintf(buf, sizeof(buf), "%ld", cur_skulls);
+			config_write("spv3.skulls_mask", buf);
+		}
+	}
 	opensauce_restore_weapon_triggers();
 	opensauce_reset_sound_gains();
 	opensauce_bsp_sets_dispose();
@@ -1154,7 +1228,8 @@ void opensauce_hs_tick(
 		long cur_custom = opensauce_spv3_custom_pack();
 		char buf[32];
 
-		if (cur_skulls != opensauce_last_skulls_mask)
+		if (cur_skulls != opensauce_last_skulls_mask &&
+			(cur_skulls != 0L || opensauce_skulls_ui_session_touched))
 		{
 			opensauce_last_skulls_mask = cur_skulls;
 			snprintf(buf, sizeof(buf), "%ld", cur_skulls);
@@ -1289,11 +1364,15 @@ boolean opensauce_hs_visr_active(
 		return FALSE;
 	if (!opensauce_spv3_cfg_initialized || opensauce_spv3_cfg_changes != config_changes())
 		opensauce_hs_sync_spv3_config();
-	if (!opensauce_pp_internal_enabled || !opensauce_spv3_post_enabled ||
-		!opensauce_spv3_cfg.visr_thermal_enabled)
+	if (!opensauce_pp_internal_enabled || !opensauce_spv3_post_enabled)
 		return FALSE;
-	opensauce_hs_get_local_postprocess(&visr, &visr_flare, &thermal, &reflex, &sprint);
-	return (visr > 0.01f);
+	if (opensauce_spv3_cfg.visr_thermal_enabled)
+	{
+		opensauce_hs_get_local_postprocess(&visr, &visr_flare, &thermal, &reflex, &sprint);
+		if (visr > 0.01f || thermal > 0.01f)
+			return TRUE;
+	}
+	return (opensauce_spv3_cfg.ssr > 0.01f && opensauce_rasterizer_gbuffer_enabled);
 }
 
 void opensauce_hs_get_postprocess_config(
@@ -1425,6 +1504,7 @@ void opensauce_hs_get_postprocess_config(
 			break;
 		}
 	}
+	out->rain *= opensauce_rain_frequency;
 	out->aa_icon_index = opensauce_aa_icon_index;
 	out->ctn_time = opensauce_ctn_time;
 	out->hud_walk = opensauce_hud_walk;
@@ -1441,6 +1521,7 @@ void opensauce_hs_get_postprocess_config(
 	}
 	if (out->aa_icon_index > 0L && out->aa_icon_alpha <= 0.01f && out->visor > 0.01f)
 		out->aa_icon_alpha = 1.0f;
+	out->visor_is_lumoria = opensauce_hud_is_lumoria;
 }
 
 void opensauce_hs_lua_set_postprocess(
@@ -1468,7 +1549,14 @@ static void opensauce_ensure_visor_bitmap_tags(void)
 		return;
 	opensauce_visor_tags_resolved = TRUE;
 	for (i = 0; i < OPENSAUCE_VISOR_LAYER_COUNT; i++)
-		opensauce_visor_bitmap_tags[i] = tag_loaded(BITMAP_GROUP_TAG, opensauce_visor_bitmap_names[i]);
+	{
+		long btag = NONE;
+		if (opensauce_hud_is_lumoria)
+			btag = tag_loaded(BITMAP_GROUP_TAG, opensauce_lumoria_visor_bitmap_names[i]);
+		if (btag == NONE)
+			btag = tag_loaded(BITMAP_GROUP_TAG, opensauce_visor_bitmap_names[i]);
+		opensauce_visor_bitmap_tags[i] = btag;
+	}
 	opensauce_aa_icons_bitmap_tag = tag_loaded(BITMAP_GROUP_TAG,
 		"cmt\\postprocess\\gameplay\\spv3_2_hud_aa_icons\\textures\\icons");
 	opensauce_ctn_bitmap_tag = tag_loaded(BITMAP_GROUP_TAG,
@@ -1546,6 +1634,82 @@ long opensauce_hs_get_noise_bitmap_tag(
 	return opensauce_noise_bitmap_tag;
 }
 
+void opensauce_hs_draw_skulls_ui(
+	void)
+{
+	static real const y_offset[15] = {
+		11.377f, 12.555f, 13.733f, 14.973f, 16.120f,
+		17.298f, 18.476f, 19.685f, 20.894f, 22.165f,
+		23.343f, 24.490f, 25.699f, 26.877f, 28.117f
+	};
+	struct bitmap_group const *group;
+	struct bitmap_data *bitmap;
+	boolean ce_linear;
+	real sx;
+	real sy;
+	int i;
+
+	if (!opensauce_map_is_active || !opensauce_map_is_main_menu || !main_menu_is_active() ||
+		!cache_subengine_is_spv3() || opensauce_skulls_instance_index == NONE ||
+		!opensauce_pp_effects[opensauce_skulls_instance_index].active ||
+		opensauce_skulls_ui_mask == 0UL)
+		return;
+
+	if (opensauce_checkmark_bitmap_tag == NONE)
+		opensauce_checkmark_bitmap_tag = tag_loaded(BITMAP_GROUP_TAG,
+			"cmt\\postprocess\\gameplay\\skulls_ui\\textures\\checkmark");
+	if (opensauce_checkmark_bitmap_tag == NONE)
+		return;
+
+	group = bitmap_group_get(opensauce_checkmark_bitmap_tag);
+	if (!group || group->bitmaps.count <= 0)
+		return;
+	bitmap = TAG_BLOCK_GET_ELEMENT(&group->bitmaps, 0, struct bitmap_data);
+	ce_linear = custom_edition_cache_tags_loaded() && TEST_FLAG(bitmap->flags, 4);
+	sx = ce_linear ? (real)bitmap->width : 1.0f;
+	sy = ce_linear ? (real)bitmap->height : 1.0f;
+
+	for (i = 0; i < 15; i++)
+	{
+		struct dynamic_screen_vertex vertices[NUMBER_OF_POINTS_PER_RECTANGLE];
+		struct rasterizer_dynamic_screen_geometry_parameters parameters;
+		real x0 = 312.0f;
+		real x1 = 328.0f;
+		real y0;
+		real y1;
+
+		if ((opensauce_skulls_ui_mask & (1UL << i)) == 0UL)
+			continue;
+		y0 = (y_offset[i] / 32.0f) * 480.0f;
+		y1 = ((y_offset[i] + 1.0f) / 32.0f) * 480.0f;
+
+		vertices[0].position.x = x0; vertices[0].position.y = y0;
+		vertices[0].texture_coordinates.u = 0.0f; vertices[0].texture_coordinates.v = 0.0f;
+		vertices[0].color = 0xFFFFFFFFUL;
+		vertices[1].position.x = x1; vertices[1].position.y = y0;
+		vertices[1].texture_coordinates.u = 1.0f; vertices[1].texture_coordinates.v = 0.0f;
+		vertices[1].color = 0xFFFFFFFFUL;
+		vertices[2].position.x = x1; vertices[2].position.y = y1;
+		vertices[2].texture_coordinates.u = 1.0f; vertices[2].texture_coordinates.v = 1.0f;
+		vertices[2].color = 0xFFFFFFFFUL;
+		vertices[3].position.x = x0; vertices[3].position.y = y1;
+		vertices[3].texture_coordinates.u = 0.0f; vertices[3].texture_coordinates.v = 1.0f;
+		vertices[3].color = 0xFFFFFFFFUL;
+
+		csmemset(&parameters, 0, sizeof(parameters));
+		parameters.map_texture_scale[0].i = sx;
+		parameters.map_texture_scale[0].j = sy;
+		parameters.map_scale[0].i = 1.0f;
+		parameters.map_scale[0].j = 1.0f;
+		parameters.map[0] = bitmap;
+		parameters.meter_parameters = NULL;
+		parameters.point_sampled = FALSE;
+		parameters.alpha_weighted = FALSE;
+		parameters.framebuffer_blend_function = 3; /* additive: checkmark has black 0xFE000000 corners */
+		rasterizer_psuedo_dynamic_screen_quad_draw(&parameters, vertices);
+	}
+}
+
 /* ---------- hs evaluators */
 
 void opensauce_hs_abs_real_evaluate(
@@ -1563,29 +1727,46 @@ void opensauce_hs_abs_real_evaluate(
 	}
 }
 
-boolean opensauce_open_scripted_ui_widget(
+long opensauce_find_scripted_ui_widget_index(
 	char const *widget_name)
 {
 	long i;
 
 	if (!widget_name || !widget_name[0])
-		return FALSE;
+		return NONE;
 	for (i = 0; i < opensauce_ui_widget_count; i++)
 	{
 		if (opensauce_stricmp(opensauce_ui_widgets[i].name, widget_name) == 0 &&
 			tag_index_is_group(opensauce_ui_widgets[i].tag_index, OPENSAUCE_TAG_GROUP_DELA))
 		{
-			return ui_widget_load_by_name_or_tag(
-				NULL,
-				opensauce_ui_widgets[i].tag_index,
-				NULL,
-				0,
-				NONE,
-				NONE,
-				NONE) != NULL;
+			return i;
 		}
 	}
-	return FALSE;
+	return NONE;
+}
+
+boolean opensauce_open_scripted_ui_widget_by_index(
+	long widget_index)
+{
+	if (widget_index < 0 || widget_index >= opensauce_ui_widget_count)
+		return FALSE;
+	if (!tag_index_is_group(opensauce_ui_widgets[widget_index].tag_index, OPENSAUCE_TAG_GROUP_DELA))
+		return FALSE;
+	return ui_widget_load_by_name_or_tag(
+		NULL,
+		opensauce_ui_widgets[widget_index].tag_index,
+		NULL,
+		0,
+		NONE,
+		NONE,
+		NONE) != NULL;
+}
+
+boolean opensauce_open_scripted_ui_widget(
+	char const *widget_name)
+{
+	return opensauce_open_scripted_ui_widget_by_index(
+		opensauce_find_scripted_ui_widget_index(widget_name));
 }
 
 void opensauce_hs_display_scripted_ui_widget_evaluate(
@@ -1600,11 +1781,8 @@ void opensauce_hs_display_scripted_ui_widget_evaluate(
 	{
 		char const *widget_name = args[0].string_value;
 
-		if (opensauce_open_scripted_ui_widget(widget_name) &&
-			widget_name && opensauce_stricmp(widget_name, "loadout_f") == 0)
-		{
-			spv3_coop_host_note_loadout_ui_opened();
-		}
+		if (!spv3_coop_host_handle_scripted_ui_widget(widget_name))
+			opensauce_open_scripted_ui_widget(widget_name);
 		hs_return(thread_index, 0);
 	}
 }
@@ -1877,6 +2055,12 @@ void opensauce_hs_pp_set_effect_instance_active_evaluate(
 			boolean active = args[1].boolean_value ? TRUE : FALSE;
 
 			opensauce_pp_effects[idx].active = active;
+			if (opensauce_skulls_instance_index != NONE && idx == opensauce_skulls_instance_index && active)
+			{
+				opensauce_speed_hack_log_level = 0;
+				opensauce_vehicle_incremental_rate = 0;
+				opensauce_skulls_ui_session_touched = TRUE;
+			}
 			if (!active && opensauce_pp_effects[idx].fade_duration <= 0.0f)
 				opensauce_pp_effects[idx].fade = 0.0f;
 			else if (active && opensauce_pp_effects[idx].fade <= 0.0f &&
@@ -1939,6 +2123,14 @@ void opensauce_hs_pp_set_effect_shader_variable_integer_evaluate(
 
 		if (opensauce_aa_effect_index != NONE && effect_idx == opensauce_aa_effect_index && var_idx == 0)
 			opensauce_aa_icon_index = PIN(target_val, 0L, 7L);
+		else if (opensauce_skulls_effect_index != NONE && effect_idx == opensauce_skulls_effect_index &&
+			var_idx >= 0 && var_idx < 15)
+		{
+			if (target_val != 0L)
+				opensauce_skulls_ui_mask |= (1UL << var_idx);
+			else
+				opensauce_skulls_ui_mask &= ~(1UL << var_idx);
+		}
 		hs_return(thread_index, 0);
 	}
 }
@@ -1960,6 +2152,11 @@ void opensauce_hs_pp_set_effect_shader_variable_real_evaluate(
 		if (opensauce_hud_effect_index != NONE && effect_idx == opensauce_hud_effect_index && var_idx == 0 &&
 			opensauce_finite_real(v0))
 			opensauce_hud_walk = PIN(v0, 0.0f, 1.0f);
+		else if (opensauce_rain_effect_index != NONE && effect_idx == opensauce_rain_effect_index &&
+			var_idx == 0 && opensauce_finite_real(v0))
+		{
+			opensauce_rain_frequency = PIN(v0, 0.0f, 1.0f);
+		}
 		hs_return(thread_index, 0);
 	}
 }

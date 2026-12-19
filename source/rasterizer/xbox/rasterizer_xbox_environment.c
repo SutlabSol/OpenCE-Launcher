@@ -171,6 +171,9 @@ symbols in this file:
 #include "rasterizer_xbox_draw_primitives.h"
 #include "rasterizer_xbox_internal.h"
 
+/* port: per-surface SSR reflectivity hint for SPV3 GL post-process */
+extern void halo_spv3_ssr_set_reflectivity(float reflectivity, int transparent_write);
+
 /* ---------- constants */
 
 enum
@@ -3051,6 +3054,13 @@ void _rasterizer_environment_reflection_draw(
 				0);
 			rasterizer_set_pixel_shader(&pixel_shader);
 
+			/* port: mark reflective environment surfaces in SPV3 SSR mask (matte world stays 0) */
+			{
+				real perp_b = shader_environment->environment.reflection.view_perpendicular_brightness;
+				real par_b = shader_environment->environment.reflection.view_parallel_brightness;
+				real refl = MAX(perp_b, par_b);
+				halo_spv3_ssr_set_reflectivity((float)PIN(refl, 0.0f, 1.0f), TRUE);
+			}
 			rasterizer_draw_dynamic_triangles_static_vertices2(
 				dynamic_triangle_buffer_index,
 				first_triangle_index,
@@ -3059,6 +3069,7 @@ void _rasterizer_environment_reflection_draw(
 				vertex_buffer +
 					(rasterizer_globals.lightmap_mode != _rasterizer_lightmap_mode_normal &&
 					reflection_type == _shader_environment_reflection_type_bumped_radiosity));
+			halo_spv3_ssr_set_reflectivity(0.0f, FALSE);
 			if (rasterizer_debug_options.statistics_mode == _rasterizer_statistics_mode_enabled)
 			{
 				rasterizer_frame_statistics.reflection_dynamic_draw_count++;

@@ -1441,6 +1441,16 @@ static void *widget_build(long widget_index)
 			char const *name = entry->nested != HALO_MENU_NONE ? menus->widgets[entry->nested].name : entry->widget;
 			char const *child_leaf = strrchr(name, '/') ? strrchr(name, '/') + 1 : name;
 
+			if (launchpad_is_spv3_theme_active())
+			{
+				if (!strcmp(source->name, "main_menu/multiplayer_type_select/multiplayer_type_select_list") &&
+					!strcmp(child_leaf, "multiplayer_type_gametypes_item"))
+					continue;
+				if (!strcmp(source->name, "main_menu/multiplayer_type_select/multiplayer_type_select_screen") &&
+					!strcmp(name, "main_menu/blueline"))
+					continue;
+			}
+
 			reference_set(&children[count].widget_tag, UI_WIDGET_DEFINITION_TAG, tag_index);
 			strncpy(children[count].name, child_leaf, sizeof(children[count].name) - 1);
 			children[count].horizontal_offset = (short)entry->x;
@@ -1454,6 +1464,7 @@ static void *widget_build(long widget_index)
 			}
 			count++;
 		}
+		definition->child_widgets.count = count;
 		if (launchpad_is_spv3_theme_active() &&
 			!strcmp(source->name, "main_menu/multiplayer_type_select/multiplayer_type_select_list") &&
 			children)

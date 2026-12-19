@@ -1007,7 +1007,7 @@ char *nv2a_pixel_shader_to_glsl(const struct nv2a_pixel_shader_key *key)
 		"layout(location = 0) out vec4 fragment_color;\n"
 #ifndef HALO_GLES
 		"layout(location = 1) out vec4 visr_id_out;\n"
-		"uniform float spv3_visr_class;\n"
+		"uniform vec2 spv3_visr_class;\n"
 #endif
 		XGPU_PIXEL_UNIFORMS);
 	for (stage = 0; stage < 4; stage++)
@@ -1213,14 +1213,14 @@ char *nv2a_pixel_shader_to_glsl(const struct nv2a_pixel_shader_key *key)
 		};
 
 #ifndef HALO_GLES
-		xgpu_text_append(&text, "\tvisr_id_out = vec4(spv3_visr_class, 0.0, 0.0, 1.0);\n");
+		xgpu_text_append(&text, "\tvisr_id_out = vec4(spv3_visr_class.x, spv3_visr_class.y, 0.0, 1.0);\n");
 #endif
 		xgpu_text_append(&text, "\tfragment_color = clamp(result, 0.0, 1.0) * %s;\n}\n",
 			factors[(key->source_blend - 1) & 3]);
 		return text.buffer;
 	}
 #ifndef HALO_GLES
-	xgpu_text_append(&text, "\tvisr_id_out = vec4(spv3_visr_class, 0.0, 0.0, 1.0);\n");
+	xgpu_text_append(&text, "\tvisr_id_out = vec4(spv3_visr_class.x, spv3_visr_class.y, 0.0, 1.0);\n");
 #endif
 	xgpu_text_append(&text, "\tfragment_color = clamp(result, 0.0, 1.0);\n}\n");
 	return text.buffer;

@@ -800,7 +800,7 @@ struct program_entry
 	GLint model_lights;
 #ifndef HALO_GLES
 	GLint spv3_visr_class;
-	float spv3_visr_class_value;
+	float spv3_visr_class_value[2];
 #endif
 #ifndef HALO_ANDROID
 	GLint plasma_model_slots;
@@ -1564,6 +1564,8 @@ static struct
 {
 	BOOL active;
 	int current_class;
+	float current_ssr;
+	BOOL ssr_transparent_write;
 	GLuint tex;
 	GLuint msaa_rb;
 	GLuint tex_fb;
@@ -5271,7 +5273,8 @@ static void program_initialize(struct program_entry *entry, BOOL plasma_model, B
 	entry->model_lights = glGetUniformLocation(entry->program, "model_lights");
 #ifndef HALO_GLES
 	entry->spv3_visr_class = glGetUniformLocation(entry->program, "spv3_visr_class");
-	entry->spv3_visr_class_value = -1.0f;
+	entry->spv3_visr_class_value[0] = -1.0f;
+	entry->spv3_visr_class_value[1] = -1.0f;
 	entry->modern_shadow.light = -1;
 	entry->model_detail_blend = modern_shadow ? glGetUniformLocation(entry->program, "model_detail_blend") : -1;
 	entry->uploaded_detail_blend = -1;
@@ -6864,16 +6867,20 @@ static struct program_entry *prepare_draw(BOOL immediate)
 	if (key.modern_shadow) modern_shadow_bind(&entry->modern_shadow);
 	if (spv3_visr_mrt.active && spv3_visr_mrt.scene_fb && gl_state.framebuffer == spv3_visr_mrt.scene_fb)
 	{
-		float cls_f = (float)spv3_visr_mrt.current_class * 0.25f;
+		float cls_f = (float)spv3_visr_mrt.current_class * 0.125f;
+		float ssr_f = spv3_visr_mrt.current_ssr;
 		BOOL write_visr = (!D3D__RenderState[D3DRS_ALPHABLENDENABLE] && D3D__RenderState[D3DRS_ZWRITEENABLE]);
+		BOOL write_ssr = write_visr || (spv3_visr_mrt.ssr_transparent_write && ssr_f > 0.001f);
 
-		if (entry->spv3_visr_class >= 0 && entry->spv3_visr_class_value != cls_f)
+		if (entry->spv3_visr_class >= 0 &&
+			(entry->spv3_visr_class_value[0] != cls_f || entry->spv3_visr_class_value[1] != ssr_f))
 		{
-			glUniform1f(entry->spv3_visr_class, cls_f);
-			entry->spv3_visr_class_value = cls_f;
+			glUniform2f(entry->spv3_visr_class, cls_f, ssr_f);
+			entry->spv3_visr_class_value[0] = cls_f;
+			entry->spv3_visr_class_value[1] = ssr_f;
 		}
 		glDisablei(GL_BLEND, 1);
-		glColorMaski(1, write_visr, GL_FALSE, GL_FALSE, GL_FALSE);
+		glColorMaski(1, write_visr, write_ssr, GL_FALSE, GL_FALSE);
 	}
 #endif
 	/* the lights of a draw lit for each pixel, from the same registers, when
@@ -9503,6 +9510,8 @@ void halo_spv3_visr_capture_begin(int active)
 
 	spv3_visr_mrt.active = FALSE;
 	spv3_visr_mrt.current_class = 0;
+	spv3_visr_mrt.current_ssr = 0.0f;
+	spv3_visr_mrt.ssr_transparent_write = FALSE;
 	if (!active || !device.gl_ready)
 		return;
 	back = render_target_get(&device.back_buffer);
@@ -9528,7 +9537,7 @@ void halo_spv3_visr_capture_begin(int active)
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-		glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, (GLsizei)w, (GLsizei)h, 0, GL_RED, GL_UNSIGNED_BYTE, NULL);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RG8, (GLsizei)w, (GLsizei)h, 0, GL_RG, GL_UNSIGNED_BYTE, NULL);
 		glGenFramebuffers(1, &spv3_visr_mrt.tex_fb);
 		glBindFramebuffer(GL_FRAMEBUFFER, spv3_visr_mrt.tex_fb);
 		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, spv3_visr_mrt.tex, 0);
@@ -9537,7 +9546,7 @@ void halo_spv3_visr_capture_begin(int active)
 		{
 			glGenRenderbuffers(1, &spv3_visr_mrt.msaa_rb);
 			glBindRenderbuffer(GL_RENDERBUFFER, spv3_visr_mrt.msaa_rb);
-			glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_R8, (GLsizei)w, (GLsizei)h);
+			glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_RG8, (GLsizei)w, (GLsizei)h);
 			glGenFramebuffers(1, &spv3_visr_mrt.msaa_fb);
 			glBindFramebuffer(GL_FRAMEBUFFER, spv3_visr_mrt.msaa_fb);
 			glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, spv3_visr_mrt.msaa_rb);
@@ -9572,7 +9581,7 @@ void halo_spv3_visr_set_object_class(int class_id)
 #ifndef HALO_GLES
 	if (!spv3_visr_mrt.active)
 		return;
-	if (class_id < 0 || class_id > 4)
+	if (class_id < 0 || class_id > 7)
 		class_id = 0;
 	if (spv3_visr_mrt.current_class != class_id)
 	{
@@ -9581,6 +9590,26 @@ void halo_spv3_visr_set_object_class(int class_id)
 	}
 #else
 	(void)class_id;
+#endif
+}
+
+void halo_spv3_ssr_set_reflectivity(float reflectivity, int transparent_write)
+{
+#ifndef HALO_GLES
+	BOOL tw = transparent_write != 0;
+	float r = reflectivity < 0.0f ? 0.0f : (reflectivity > 1.0f ? 1.0f : reflectivity);
+
+	if (!spv3_visr_mrt.active)
+		return;
+	if (spv3_visr_mrt.current_ssr != r || spv3_visr_mrt.ssr_transparent_write != tw)
+	{
+		draw_flush();
+		spv3_visr_mrt.current_ssr = r;
+		spv3_visr_mrt.ssr_transparent_write = tw;
+	}
+#else
+	(void)reflectivity;
+	(void)transparent_write;
 #endif
 }
 
@@ -9638,7 +9667,7 @@ void halo_screen_spv3_postprocess(short x0, short y0, short x1, short y1,
 	corners[3] = scaled_pixel(y1, target->target.scale[1]);
 	if (local.gbuffer_enabled &&
 		(local.mxao_level > 0 || local.dof_level > 0 || local.motion_blur_level > 0 ||
-		local.volumetric > 0.001f || local.ssr > 0.001f || local.visr > 0.001f))
+		local.volumetric > 0.001f || local.ssr > 0.001f || local.visr > 0.001f || local.thermal > 0.001f))
 	{
 		depth = render_target_get(&device.depth_buffer);
 		if (depth && depth->target.depth && depth->target.texture &&
@@ -9708,7 +9737,8 @@ void halo_screen_spv3_postprocess(short x0, short y0, short x1, short y1,
 	}
 #ifndef HALO_GLES
 	glColorMaski(1, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-	if (local.visr > 0.001f && spv3_visr_mrt.active && spv3_visr_mrt.tex)
+	if ((local.visr > 0.001f || local.thermal > 0.001f || (local.gbuffer_enabled && local.ssr > 0.001f)) &&
+		spv3_visr_mrt.active && spv3_visr_mrt.tex)
 	{
 		if (spv3_visr_mrt.samples > 0 && spv3_visr_mrt.msaa_fb && spv3_visr_mrt.tex_fb)
 		{
@@ -9723,6 +9753,8 @@ void halo_screen_spv3_postprocess(short x0, short y0, short x1, short y1,
 	}
 	spv3_visr_mrt.active = FALSE;
 	spv3_visr_mrt.current_class = 0;
+	spv3_visr_mrt.current_ssr = 0.0f;
+	spv3_visr_mrt.ssr_transparent_write = FALSE;
 #endif
 	render_target_resolve(&target->target);
 	source = framebuffer_get(target->target.texture, 0);

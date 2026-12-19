@@ -27,8 +27,8 @@ def _generated(fault_skulls=False, fault_visr=False):
     if fault_visr:
         visr_fn = mutated(
             visr_fn,
-            "if (is_dead)\n\t\t\treturn 0;",
-            "if (0 && is_dead)\n\t\t\treturn 0;",
+            "if (is_dead)\n\t\t\treturn 6;",
+            "if (0 && is_dead)\n\t\t\treturn 6;",
         )
 
     parts = [
@@ -178,3 +178,67 @@ def test_spv3_skulls_and_lobby_menus_exist():
     ):
         assert spv3_rel in menus_json["files"]
     assert (ROOT / "port/assets/menus" / rel_png).is_file()
+
+
+def test_spv3_lumoria_thermal_ssr_rain_skulls_coop_and_version():
+    os_hs_c = read("port/linux/game/opensauce_hs.c")
+    os_hs_h = read("port/linux/game/opensauce_hs.h")
+    coop_c = read("port/linux/game/spv3_coop.c")
+    menu_tags_c = read("port/linux/game/menu_tags.c")
+    render_c = read("source/render/render.c")
+    hs_ext_c = read("source/hs/hs_library_external.c")
+    water_c = read("source/rasterizer/xbox/rasterizer_xbox_water.c")
+    d3d8_gl_c = read("port/linux/src/d3d8_gl.c")
+    nv2a_psh_c = read("port/linux/src/nv2a_psh.c")
+    post_c = read("port/linux/src/xgpu_post.c")
+
+    # 1. Lumoria 13-layer visor overlay
+    assert "opensauce_lumoria_visor_bitmap_names[OPENSAUCE_VISOR_LAYER_COUNT]" in os_hs_c
+    assert 'opensauce_stristr(name, "lumoria_hud")' in os_hs_c
+    assert "lumoria_visor_layout[XGPU_SPV3_VISOR_LAYERS]" in post_c
+
+    # 2. Campaign Co-op terminal scripted UI routing
+    assert "spv3_coop_host_handle_scripted_ui_widget" in os_hs_c
+    assert "last_terminal_slot" in coop_c
+    assert "state.firefight_max_lives == my_slot" in coop_c
+
+    # 3. Thermal ironbow LUT + 0..7 MRT
+    assert "spv3_thermal_ironbow" in post_c
+    assert "GL_RG8" in d3d8_gl_c
+    assert "uniform vec2 spv3_visr_class" in nv2a_psh_c
+    assert "thermal > 0.01f" in function(os_hs_c, "opensauce_hs_visr_active")
+
+    # 4. Solid armor ability icons (CE/SPV3 direct shield_vitality + client fallback)
+    assert "cache_subengine_is_custom_edition_family()" in function(hs_ext_c, "hs_object_set_shield")
+    assert "armor_module" in function(coop_c, "spv3_coop_client_tick")
+
+    # 5. Skulls checkmarks (additive blend + menu no-unpack protection)
+    assert "opensauce_hs_draw_skulls_ui" in os_hs_h
+    assert "opensauce_hs_draw_skulls_ui();" in render_c
+    draw_skulls = function(os_hs_c, "opensauce_hs_draw_skulls_ui")
+    assert "framebuffer_blend_function = 3;" in draw_skulls
+    assert "opensauce_skulls_ui_session_touched" in os_hs_c
+
+    # 6. Per-surface SSR reflectivity masking + exact full-res texelFetch SSR normals (no horizontal slices)
+    assert water_c.count("halo_spv3_ssr_set_reflectivity(0.95f, TRUE)") == 1
+    assert "visr_id_texture" in post_c
+    assert "textureSize(depth_texture, 0)" in post_c
+    assert "texelFetch(depth_texture" in post_c
+    assert "uv_from_tc(" in post_c
+    assert "texelFetch(visr_id_texture" in post_c
+    assert "for (int b = 0; b < 3; b++)" in post_c
+
+    # 7. Discrete rain visor droplets
+    assert "opensauce_rain_frequency" in os_hs_c
+    assert "drop_uv_off" in post_c
+
+    # 8. SPV3 Co-op multiplayer menu removes CO-OP OPTIONS + blueline cleanly
+    assert 'strcmp(child_leaf, "multiplayer_type_gametypes_item")' in menu_tags_c
+    assert 'strcmp(name, "main_menu/blueline")' in menu_tags_c
+    assert "if (launchpad_is_spv3_theme_active())" in menu_tags_c
+
+    # SemVer 3.5.4 synchronized across all manifests
+    assert "3.5.4" in read("README.md")
+    assert "v3.5.4" in read("port/windows/halo.rc")
+    assert "3,5,4," in read("tools/windows_build.py")
+    assert '"3.5.4"' in read("port/android/app/build.gradle")

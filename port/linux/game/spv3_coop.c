@@ -398,6 +398,10 @@ static struct
 	byte last_sent_loadout_seq;
 	byte last_sent_host_loadout;
 	byte client_seen_loadout_seq;
+	short last_terminal_slot;
+	long last_terminal_tick;
+	short campaign_ui_target_slot;
+	short last_sent_campaign_ui_target;
 	long last_sync_tick;
 	short last_sent_lm;
 	short last_sent_sky;
@@ -798,6 +802,10 @@ void spv3_coop_initialize_for_new_map(void)
 	spv3_coop.last_sent_sky = NONE;
 	spv3_coop.last_sent_bsp = NONE;
 	spv3_coop.last_sent_lives = NONE;
+	spv3_coop.last_terminal_slot = NONE;
+	spv3_coop.last_terminal_tick = NONE;
+	spv3_coop.campaign_ui_target_slot = NONE;
+	spv3_coop.last_sent_campaign_ui_target = NONE;
 	spv3_coop.last_sent_armor_perm = 0xFF;
 	spv3_coop.last_sent_armor_unit = NONE;
 	for (i = 0; i < SPV3_RESET_CONTROL_SLOTS; i++)
@@ -834,6 +842,10 @@ void spv3_coop_on_revert_or_wipe(void)
 	spv3_coop.last_firefight_player_unit = NONE;
 	spv3_coop.last_sent_armor_unit = NONE;
 	spv3_coop.last_local_ability_mask = 0;
+	spv3_coop.last_terminal_slot = NONE;
+	spv3_coop.last_terminal_tick = NONE;
+	spv3_coop.campaign_ui_target_slot = NONE;
+	spv3_coop.last_sent_campaign_ui_target = NONE;
 	spv3_coop.prev_pp_visr_on = FALSE;
 	spv3_coop.local_pp_visr = 0.0f;
 	spv3_coop.local_pp_flare = 0.0f;
@@ -1047,6 +1059,17 @@ void spv3_coop_note_control_touched(long control_index, long unit_index)
 			&scenario->object_names, ctrl->object.name_index, struct scenario_object_name);
 		if (on)
 			obj_name = on->name;
+	}
+
+	if (!spv3_coop.is_firefight &&
+		((tag_name && (spv3_stristr(tag_name, "terminal") || spv3_stristr(tag_name, "datapad"))) ||
+		 spv3_stristr(obj_name, "terminal") || spv3_stristr(obj_name, "datapad") ||
+		 spv3_stristr(obj_name, "forerunner_") || spv3_stristr(obj_name, "human_") ||
+		 spv3_stristr(obj_name, "covenant_")))
+	{
+		spv3_coop.last_terminal_slot = (short)slot;
+		spv3_coop.last_terminal_tick = game_time_get();
+		return;
 	}
 
 	if ((tag_name && spv3_stristr(tag_name, "visr")) || spv3_stristr(obj_name, "visr"))
@@ -1380,6 +1403,30 @@ static void spv3_coop_client_tick(void)
 				if (ps == slot && u->unit.integrated_light_battery < 0.5f)
 					u->unit.integrated_light_battery = 1.0f;
 			}
+		}
+	}
+
+	/* Keep powered armor_module controls glowing solid on co-op clients */
+	if (object_header_data && object_header_data->valid)
+	{
+		struct data_iterator oiter;
+		struct object_header_datum *hdr;
+
+		data_iterator_new(&oiter, object_header_data);
+		while ((hdr = (struct object_header_datum *)data_iterator_next(&oiter)) != NULL)
+		{
+			struct object_datum *obj = hdr->datum;
+			char const *tag_name;
+
+			if (!obj || hdr->type != _object_type_control)
+				continue;
+			if (obj->object.maximum_shield_vitality != 0.0f || obj->object.shield_vitality != 0.0f)
+				continue;
+			tag_name = tag_get_name(obj->definition_index);
+			if (!tag_name || !spv3_stristr(tag_name, "armor_module"))
+				continue;
+			if (((struct device_datum *)obj)->device.power > 0.5f)
+				obj->object.shield_vitality = 1.0f;
 		}
 	}
 }
@@ -1848,6 +1895,56 @@ void spv3_coop_host_note_loadout_ui_opened(void)
 		spv3_coop.loadout_ui_seq = 1;
 }
 
+boolean spv3_coop_host_handle_scripted_ui_widget(char const *widget_name)
+{
+	long widget_idx;
+	long lp;
+	long host_slot;
+	long now;
+
+	if (!widget_name || !widget_name[0])
+		return FALSE;
+	if (!spv3_coop.active || game_connection() != _game_connection_network_server || !network_coop_active())
+		return FALSE;
+
+	if (spv3_coop.is_firefight)
+	{
+		if (_stricmp(widget_name, "loadout_f") == 0)
+		{
+			if (opensauce_open_scripted_ui_widget(widget_name))
+				spv3_coop_host_note_loadout_ui_opened();
+			return TRUE;
+		}
+		return FALSE;
+	}
+
+	widget_idx = opensauce_find_scripted_ui_widget_index(widget_name);
+	if (widget_idx == NONE || widget_idx > 255L)
+		return FALSE;
+
+	lp = local_player_get_player_index(0);
+	host_slot = (lp != NONE) ? DATUM_INDEX_TO_ABSOLUTE_INDEX(lp) : 0;
+	now = game_time_get();
+
+	if (spv3_coop.last_terminal_slot != NONE &&
+		spv3_coop.last_terminal_tick != NONE &&
+		(now - spv3_coop.last_terminal_tick) <= 60 &&
+		(long)spv3_coop.last_terminal_slot != host_slot)
+	{
+		if (++spv3_coop.loadout_ui_seq == 0)
+			spv3_coop.loadout_ui_seq = 1;
+		spv3_coop.host_loadout = (byte)widget_idx;
+		spv3_coop.campaign_ui_target_slot = spv3_coop.last_terminal_slot;
+		spv3_coop.last_sync_tick = NONE;
+		spv3_coop.last_terminal_slot = NONE;
+		spv3_coop.last_terminal_tick = NONE;
+		return TRUE;
+	}
+
+	opensauce_open_scripted_ui_widget_by_index(widget_idx);
+	return TRUE;
+}
+
 boolean spv3_coop_client_handle_widget_script(char const *script_name)
 {
 	long lp;
@@ -2048,6 +2145,7 @@ void spv3_coop_host_tick(void)
 		spv3_coop.last_sent_wipe != spv3_coop.wipe_triggered ||
 		spv3_coop.last_sent_loadout_seq != spv3_coop.loadout_ui_seq ||
 		spv3_coop.last_sent_host_loadout != spv3_coop.host_loadout ||
+		spv3_coop.last_sent_campaign_ui_target != spv3_coop.campaign_ui_target_slot ||
 		memcmp(spv3_coop.last_sent_flashlight_on, spv3_coop.flashlight_on, sizeof(spv3_coop.flashlight_on)) != 0 ||
 		memcmp(spv3_coop.last_sent_ability_active, spv3_coop.ability_active, sizeof(spv3_coop.ability_active)) != 0 ||
 		now - spv3_coop.last_sync_tick >= SPV3_SYNC_INTERVAL_TICKS);
@@ -2082,6 +2180,7 @@ void spv3_coop_host_tick(void)
 	spv3_coop.last_sent_wipe = spv3_coop.wipe_triggered;
 	spv3_coop.last_sent_loadout_seq = spv3_coop.loadout_ui_seq;
 	spv3_coop.last_sent_host_loadout = spv3_coop.host_loadout;
+	spv3_coop.last_sent_campaign_ui_target = spv3_coop.campaign_ui_target_slot;
 	csmemcpy(spv3_coop.last_sent_flashlight_on, spv3_coop.flashlight_on, sizeof(spv3_coop.last_sent_flashlight_on));
 	csmemcpy(spv3_coop.last_sent_ability_active, spv3_coop.ability_active, sizeof(spv3_coop.last_sent_ability_active));
 
@@ -2096,7 +2195,8 @@ void spv3_coop_host_tick(void)
 		message.state.flags = (byte)(chunk & 0x07);
 		message.state.firefight_lives = spv3_coop.firefight_max_lives > 0 ?
 			(short)PIN(spv3_coop.firefight_lives, 0, 32767) : -1;
-		message.state.firefight_max_lives = (short)PIN(spv3_coop.firefight_max_lives, 0, 32767);
+		message.state.firefight_max_lives = spv3_coop.is_firefight ?
+			(short)PIN(spv3_coop.firefight_max_lives, 0, 32767) : spv3_coop.campaign_ui_target_slot;
 		message.state.bsp_index = bsp_idx;
 		message.state.bsp_lightmap_index = lm_idx;
 		message.state.bsp_sky_set_index = sky_idx;
@@ -2137,9 +2237,17 @@ void spv3_coop_handle_message(void const *entries, short count)
 
 	spv3_coop.is_firefight = state.is_firefight != 0;
 	spv3_coop.wipe_triggered = state.firefight_wipe != 0;
-	spv3_coop.firefight_max_lives = state.firefight_max_lives;
-	spv3_coop.firefight_lives = state.firefight_lives;
-	spv3_coop.host_loadout = state.host_loadout;
+	if (spv3_coop.is_firefight)
+	{
+		spv3_coop.firefight_max_lives = state.firefight_max_lives;
+		spv3_coop.firefight_lives = state.firefight_lives;
+		spv3_coop.host_loadout = state.host_loadout;
+	}
+	else
+	{
+		spv3_coop.firefight_max_lives = 0;
+		spv3_coop.firefight_lives = 0;
+	}
 
 	if (distributed_real_valid(state.gravity) && state.gravity > 0.0001f && state.gravity < 1.0f)
 		global_gravity = state.gravity;
@@ -2152,6 +2260,16 @@ void spv3_coop_handle_message(void const *entries, short count)
 	{
 		spv3_coop.client_seen_loadout_seq = state.loadout_ui_seq;
 		opensauce_open_scripted_ui_widget("loadout_f");
+	}
+	else if (!spv3_coop.is_firefight && state.loadout_ui_seq != 0 &&
+		state.loadout_ui_seq != spv3_coop.client_seen_loadout_seq)
+	{
+		long lp = local_player_get_player_index(0);
+		short my_slot = (lp != NONE) ? (short)DATUM_INDEX_TO_ABSOLUTE_INDEX(lp) : NONE;
+
+		spv3_coop.client_seen_loadout_seq = state.loadout_ui_seq;
+		if (my_slot != NONE && state.firefight_max_lives == my_slot && !ui_widgets_active())
+			opensauce_open_scripted_ui_widget_by_index((long)state.host_loadout);
 	}
 
 	csmemcpy(&spv3_coop.ability_mask[base], state.ability_mask, sizeof(state.ability_mask));
@@ -2274,7 +2392,7 @@ int spv3_visr_classify_raw(
 	{
 	case _object_type_biped:
 		if (is_dead)
-			return 0;
+			return 6;
 		if (object_team == NONE)
 			return 3;
 		return game_team_is_enemy(local_team, object_team) ? 2 : 1;
@@ -2282,13 +2400,13 @@ int spv3_visr_classify_raw(
 	case _object_type_vehicle:
 		if (has_occupant && occupant_class > 0)
 			return occupant_class;
-		return 3;
+		return 5;
 
 	case _object_type_weapon:
 	case _object_type_equipment:
 		if (parent_class >= 0)
 			return parent_class;
-		return 3;
+		return 7;
 
 	case _object_type_control:
 		return 4;

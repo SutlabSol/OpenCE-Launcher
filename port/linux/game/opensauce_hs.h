@@ -55,6 +55,7 @@ struct opensauce_spv3_postprocess_config
 	real hud_walk;          /* 0..1 */
 	real rain;              /* 0..1 */
 	real vignette;          /* 0..1 */
+	boolean visor_is_lumoria;
 };
 
 extern long opensauce_speed_hack_log_level;
@@ -157,6 +158,15 @@ void opensauce_hs_lua_reset_postprocess(
 
 boolean opensauce_open_scripted_ui_widget(
 	char const *widget_name);
+
+long opensauce_find_scripted_ui_widget_index(
+	char const *widget_name);
+
+boolean opensauce_open_scripted_ui_widget_by_index(
+	long widget_index);
+
+void opensauce_hs_draw_skulls_ui(
+	void);
 
 void opensauce_hs_abs_real_evaluate(short function_index, long thread_index, boolean initialize);
 void opensauce_hs_display_scripted_ui_widget_evaluate(short function_index, long thread_index, boolean initialize);

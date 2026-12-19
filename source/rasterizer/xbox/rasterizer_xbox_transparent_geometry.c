@@ -131,6 +131,9 @@ symbols in this file:
 /* ---------- headers */
 
 #include "cseries.h"
+
+/* port: per-surface SSR reflectivity hint for SPV3 GL post-process */
+extern void halo_spv3_ssr_set_reflectivity(float reflectivity, int transparent_write);
 #include "cseries/errors.h"
 #include "main/main.h"
 #include "real_math.h"
@@ -3177,7 +3180,15 @@ void rasterizer_transparent_geometry_group_draw(
 										_shader_transparent_glass_flag_bump_map_is_specular_mask_bit) ?
 										0x08 : 0x14)<<16) | 0x1C002000;
 								rasterizer_set_pixel_shader(&pixel_shader);
+								/* port: mark reflective glass surfaces in SPV3 SSR mask */
+								{
+									real refl = MAX(
+										glass->reflection_view_perpendicular_color.alpha,
+										glass->reflection_view_parallel_color.alpha);
+									halo_spv3_ssr_set_reflectivity((float)PIN(refl, 0.0f, 1.0f), TRUE);
+								}
 								rasterizer_transparent_geometry_group_draw__internal(group, FALSE);
+								halo_spv3_ssr_set_reflectivity(0.0f, FALSE);
 							}
 
 							if (glass->diffuse_map.index != NONE ||

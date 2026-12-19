@@ -30,11 +30,11 @@ Windows, Android and web browsers.
 
 ## Getting started
 
-## OpenCE Launcher (`spv3.4` branch — `v3.5.2`)
+## OpenCE Launcher (`spv3.4` branch — `v3.5.4`)
 
 > **Beta / WIP**: Active development build integrating SPV3.4 + Yelo features atop OpenCE 1.1.0.
 
-**OpenCE Launcher `v3.5.2`** restores SPV3 Co-op Select Map / Difficulty row focus-bar rendering, tab header visibility, and single-panel preview layout while guarding OpenCE 1.1.0's gametype list/editor draw hooks away from SPV3 and Original Xbox modes — building on `v3.5.1` (`custom_edition_loading_read` 64-bit callback fix) and `v3.5.0` (OpenCE 1.1.0 `f723d523` merge with `OpenCE.exe` + `halo.exe` shims, `113`/`114` wire messages, and dedicated `port/assets/menus/spv3/` XML separation), plus `v3.4.17`–`v3.4.7`, while keeping Original Xbox and stock OpenCE 1.1.0 modes isolated:
+**OpenCE Launcher `v3.5.4`** fixes water SSR horizontal slicing via exact full-resolution `texelFetch` normal reconstruction and 3-step binary search refinement, and stabilizes loose scenery ground contact (signed-plane collision resolution, nearest-face settling, 40° hillside support, grounded seam nudge recovery, and anti-hover rollback capping) — building on `v3.5.3` (Lumoria visor/terminals, Thermal ironbow LUT, G-channel SSR masking, rain droplets, solid armor ability icons, campaign skulls checkmarks, and SPV3 `"CO-OP OPTIONS"` removal), `v3.5.2`, `v3.5.1`, and `v3.5.0` (OpenCE 1.1.0 `f723d523` merge), plus `v3.4.17`–`v3.4.7`, while keeping Original Xbox and stock OpenCE 1.1.0 modes isolated:
 
 - **Unified Launchpad & SPV3.4 Installer:** Choose between **Original Xbox**, **OpenCE**, and **Halo SPV3.4** at startup — even before any `.map` files are installed — with built-in `.iso`/`.xiso` extraction, direct `.zip`/existing-folder SPV3.4 linking into `spv34_maps/`, ZIP64/deflate-bomb hardening, and clean Launchpad source cache resets.
 - **Dedicated SPV3.4 XML Menus & QType Typography:** Renders SPV3 typography with runtime `QTypePro-CondBook.ttf` vector fonts and dedicated `port/assets/menus/spv3/` XML screens (`lobby`, `server_settings`, `mp_map_select`, `difficulty_select`, `quit_select`) without altering OpenCE 1.1.0 or Original Xbox menus.

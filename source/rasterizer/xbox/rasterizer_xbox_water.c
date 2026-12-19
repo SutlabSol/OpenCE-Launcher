@@ -60,6 +60,9 @@ symbols in this file:
 #include "shaders/shaders.h"
 #include "tag_files/tag_groups.h"
 
+/* port: per-surface SSR reflectivity hint for SPV3 GL post-process */
+extern void halo_spv3_ssr_set_reflectivity(float reflectivity, int transparent_write);
+
 #include <math.h>
 /* The January object retains out-of-line copies of the D3D inline wrappers.
  * The stock XDK definition of D3DINLINE (static __forceinline) reproduces all
@@ -1018,7 +1021,10 @@ void rasterizer_water_draw(
 				0,
 				D3DTSS_MIPMAPLODBIAS,
 				mipmap_lod_bias.bits);
+			/* port: mark water surfaces as strongly reflective in SPV3 SSR mask */
+			halo_spv3_ssr_set_reflectivity(0.95f, TRUE);
 			rasterizer_transparent_geometry_group_draw__internal(group, FALSE);
+			halo_spv3_ssr_set_reflectivity(0.0f, FALSE);
 			IDirect3DDevice8_SetTextureStageState(
 				global_d3d_device,
 				0,

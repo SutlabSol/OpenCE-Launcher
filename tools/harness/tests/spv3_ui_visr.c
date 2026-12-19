@@ -48,6 +48,8 @@ long opensauce_speed_hack_log_level = 0;
 long opensauce_vehicle_incremental_rate = 0;
 long opensauce_last_skulls_mask = 0;
 static boolean opensauce_persistence_ready = TRUE;
+static boolean opensauce_map_is_main_menu = FALSE;
+static boolean opensauce_skulls_ui_session_touched = FALSE;
 static boolean test_is_spv3 = TRUE;
 static long test_config_skulls = 0;
 static char test_written_config[64];
@@ -194,13 +196,13 @@ int main(int argc, char **argv)
 		CHECK(spv3_visr_classify_raw(_object_type_biped, 0, FALSE, TRUE, FALSE, 0, -1, 0) == 0, "local unit -> 0");
 		CHECK(spv3_visr_classify_raw(_object_type_biped, 0, FALSE, FALSE, FALSE, 0, -1, 0) == 1, "ally -> 1");
 		CHECK(spv3_visr_classify_raw(_object_type_biped, 2, FALSE, FALSE, FALSE, 0, -1, 0) == 2, "enemy -> 2");
-		CHECK(spv3_visr_classify_raw(_object_type_biped, 2, TRUE, FALSE, FALSE, 0, -1, 0) == 0, "dead enemy -> 0");
-		CHECK(spv3_visr_classify_raw(_object_type_vehicle, -1, FALSE, FALSE, FALSE, 0, -1, 0) == 3, "empty vehicle -> 3");
+		CHECK(spv3_visr_classify_raw(_object_type_biped, 2, TRUE, FALSE, FALSE, 0, -1, 0) == 6, "dead enemy -> 6");
+		CHECK(spv3_visr_classify_raw(_object_type_vehicle, -1, FALSE, FALSE, FALSE, 0, -1, 0) == 5, "empty vehicle -> 5");
 		CHECK(spv3_visr_classify_raw(_object_type_vehicle, 2, FALSE, FALSE, TRUE, 2, -1, 0) == 2, "enemy vehicle -> 2");
 		CHECK(spv3_visr_classify_raw(_object_type_vehicle, 0, FALSE, FALSE, TRUE, 1, -1, 0) == 1, "ally vehicle -> 1");
-		CHECK(spv3_visr_classify_raw(_object_type_weapon, -1, FALSE, FALSE, FALSE, 0, -1, 0) == 3, "dropped weapon -> 3");
+		CHECK(spv3_visr_classify_raw(_object_type_weapon, -1, FALSE, FALSE, FALSE, 0, -1, 0) == 7, "dropped weapon -> 7");
 		CHECK(spv3_visr_classify_raw(_object_type_weapon, -1, FALSE, FALSE, FALSE, 0, 2, 0) == 2, "enemy held weapon -> 2");
-		CHECK(spv3_visr_classify_raw(_object_type_equipment, -1, FALSE, FALSE, FALSE, 0, -1, 0) == 3, "equipment -> 3");
+		CHECK(spv3_visr_classify_raw(_object_type_equipment, -1, FALSE, FALSE, FALSE, 0, -1, 0) == 7, "equipment -> 7");
 		CHECK(spv3_visr_classify_raw(_object_type_control, -1, FALSE, FALSE, FALSE, 0, -1, 0) == 4, "control -> 4");
 		CHECK(spv3_visr_classify_raw(_object_type_scenery, -1, FALSE, FALSE, FALSE, 0, -1, 0) == 0, "scenery -> 0");
 	}

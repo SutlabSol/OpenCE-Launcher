@@ -87,6 +87,7 @@ def _extract_under_test() -> str:
         function(ragdoll_c, "spv3_prop_is_stacked_above"),
         function(ragdoll_c, "spv3_prop_rebuild_matrices"),
         function(ragdoll_c, "spv3_prop_apply_blast"),
+        function(ragdoll_c, "spv3_prop_align_nearest_face"),
         function(ragdoll_c, "spv3_prop_solve_step_ex"),
         function(ragdoll_c, "spv3_prop_solve_step"),
         function(ragdoll_c, "spv3_prop_check_static_ground"),
@@ -163,6 +164,10 @@ def test_goal8_c_scenery_coop_client_and_stack_wake() -> None:
 
 def test_goal8_c_scenery_antifreeze_and_eviction() -> None:
     _assert_case("scenery-antifreeze-and-eviction")
+
+
+def test_goal8_c_scenery_ground_contact_stability() -> None:
+    _assert_case("scenery-ground-contact-stability")
 
 
 def test_goal8_c_ragdoll_cross_cluster_visibility() -> None:

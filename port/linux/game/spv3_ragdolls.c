@@ -1660,6 +1660,50 @@ void spv3_prop_apply_blast(
 	prop->awake = TRUE;
 	prop->sleep_timer = 0.0f;
 	prop->moving_sec = 0.0f;
+	prop->outside_rollback_count = 0;
+}
+
+static void spv3_prop_align_nearest_face(
+	struct spv3_loose_prop *prop,
+	real_vector3d const *surface_n,
+	real dt)
+{
+	real_vector3d axes[6];
+	real best_dot = -2.0f;
+	int best_idx = 0;
+	int i;
+	real_vector3d axis;
+	real angle, step;
+	real_matrix3x3 dr;
+
+	axes[0] = prop->rot.forward;
+	axes[1].i = -prop->rot.forward.i; axes[1].j = -prop->rot.forward.j; axes[1].k = -prop->rot.forward.k;
+	axes[2] = prop->rot.left;
+	axes[3].i = -prop->rot.left.i; axes[3].j = -prop->rot.left.j; axes[3].k = -prop->rot.left.k;
+	axes[4] = prop->rot.up;
+	axes[5].i = -prop->rot.up.i; axes[5].j = -prop->rot.up.j; axes[5].k = -prop->rot.up.k;
+
+	for (i = 0; i < 6; i++)
+	{
+		real d = spv3_rd_dot(&axes[i], surface_n);
+		if (d > best_dot)
+		{
+			best_dot = d;
+			best_idx = i;
+		}
+	}
+	if (best_dot <= 0.35f || best_dot >= 0.9999f)
+		return;
+	axis = spv3_rd_cross(&axes[best_idx], surface_n);
+	if (!spv3_rd_vec_norm(&axis))
+		return;
+	angle = (real)acos((double)PIN(best_dot, -1.0f, 1.0f));
+	step = 6.0f * dt;
+	if (angle > step)
+		angle = step;
+	spv3_rd_rot_from_axis_angle(&axis, angle, &dr);
+	prop->rot = spv3_rd_mul_rot3(&dr, &prop->rot);
+	spv3_rd_orthonormalize(&prop->rot);
 }
 
 void spv3_prop_solve_step_ex(
@@ -1723,24 +1767,40 @@ void spv3_prop_solve_step_ex(
 		if (collide_fn(collide_ctx, prop->object_index, &com, &swept, &hit_pt, &hit_n))
 		{
 			real hit_support = spv3_prop_support_distance(prop, &hit_n);
-			real vn = spv3_rd_dot(&prop->vel, &hit_n);
+			real dist_start =
+				(com.x - hit_pt.x) * hit_n.i +
+				(com.y - hit_pt.y) * hit_n.j +
+				(com.z - hit_pt.z) * hit_n.k;
+			real d_n = spv3_rd_dot(&delta, &hit_n);
+			real dist_end = dist_start + d_n;
 
-			com.x = hit_pt.x + hit_n.i * hit_support;
-			com.y = hit_pt.y + hit_n.j * hit_support;
-			com.z = hit_pt.z + hit_n.k * hit_support;
-			if (vn < 0.0f)
+			com.x += delta.i;
+			com.y += delta.j;
+			com.z += delta.k;
+			if (d_n < -1.0e-5f && dist_end < hit_support)
 			{
-				real bounce = (vn < -0.65f) ? 1.22f : 1.0f;
-				prop->vel.i -= vn * bounce * hit_n.i;
-				prop->vel.j -= vn * bounce * hit_n.j;
-				prop->vel.k -= vn * bounce * hit_n.k;
+				real push = hit_support - dist_end;
+				real max_push = dlen + 0.15f;
+				real vn = spv3_rd_dot(&prop->vel, &hit_n);
+				if (push > max_push)
+					push = max_push;
+				com.x += hit_n.i * push;
+				com.y += hit_n.j * push;
+				com.z += hit_n.k * push;
+				if (vn < 0.0f)
+				{
+					real bounce = (vn < -1.20f) ? 1.15f : 1.0f;
+					prop->vel.i -= vn * bounce * hit_n.i;
+					prop->vel.j -= vn * bounce * hit_n.j;
+					prop->vel.k -= vn * bounce * hit_n.k;
+				}
+				prop->vel.i *= 0.84f;
+				prop->vel.j *= 0.84f;
+				prop->vel.k *= 0.84f;
+				prop->ang_vel.i *= 0.70f;
+				prop->ang_vel.j *= 0.70f;
+				prop->ang_vel.k *= 0.70f;
 			}
-			prop->vel.i *= 0.84f;
-			prop->vel.j *= 0.84f;
-			prop->vel.k *= 0.84f;
-			prop->ang_vel.i *= 0.72f;
-			prop->ang_vel.j *= 0.72f;
-			prop->ang_vel.k *= 0.72f;
 		}
 		else
 		{
@@ -1781,24 +1841,41 @@ void spv3_prop_solve_step_ex(
 		down.k = -(0.05f + down_support * 1.6f + 0.08f);
 		above.z += 0.05f;
 		if (floor_fn(NULL, prop->object_index, &above, &down, &hit_pt, &hit_n) &&
-			hit_n.k > 0.55f)
+			hit_n.k > 0.45f)
 		{
-			real inv_nk = MIN(1.0f / hit_n.k, 1.45f);
+			real inv_nk = MIN(1.0f / hit_n.k, 2.25f);
 			real min_com_z = hit_pt.z + spv3_prop_support_distance(prop, &hit_n) * inv_nk;
 			if (com.z < min_com_z)
 			{
+				real lin_spd;
+				spv3_prop_align_nearest_face(prop, &hit_n, dt);
+				min_com_z = hit_pt.z + spv3_prop_support_distance(prop, &hit_n) * inv_nk;
 				com.z = min_com_z;
 				if (prop->vel.k < 0.0f)
 					prop->vel.k = 0.0f;
-				prop->vel.i *= 0.82f;
-				prop->vel.j *= 0.82f;
-				prop->ang_vel.i *= 0.80f;
-				prop->ang_vel.j *= 0.80f;
-				prop->ang_vel.k *= 0.80f;
+				prop->vel.i *= 0.80f;
+				prop->vel.j *= 0.80f;
+				prop->ang_vel.i *= 0.65f;
+				prop->ang_vel.j *= 0.65f;
+				prop->ang_vel.k *= 0.65f;
+				lin_spd = spv3_rd_vec_len(&prop->vel);
+				if (lin_spd < 0.25f && spv3_rd_vec_len(&prop->ang_vel) < 0.35f)
+				{
+					prop->ang_vel.i *= 0.50f;
+					prop->ang_vel.j *= 0.50f;
+					prop->ang_vel.k *= 0.50f;
+				}
 				grounded = TRUE;
 			}
 			else if (com.z <= min_com_z + 0.025f && prop->vel.k <= 0.05f)
 			{
+				spv3_prop_align_nearest_face(prop, &hit_n, dt);
+				min_com_z = hit_pt.z + spv3_prop_support_distance(prop, &hit_n) * inv_nk;
+				if (com.z < min_com_z)
+					com.z = min_com_z;
+				prop->ang_vel.i *= 0.75f;
+				prop->ang_vel.j *= 0.75f;
+				prop->ang_vel.k *= 0.75f;
 				grounded = TRUE;
 			}
 		}
@@ -1822,6 +1899,7 @@ void spv3_prop_solve_step_ex(
 		prop->ang_vel.i = prop->ang_vel.j = prop->ang_vel.k = 0.0f;
 		prop->moving_sec = 0.0f;
 		prop->sleep_timer = 0.0f;
+		prop->outside_rollback_count = 0;
 		prop->grounded = TRUE;
 		prop->awake = FALSE;
 		spv3_prop_rebuild_matrices(prop);
@@ -1904,9 +1982,9 @@ static boolean spv3_prop_check_static_ground(
 	down.k = -(0.05f + down_support * 1.6f + 0.08f);
 	if (!ground_fn(NULL, prop->object_index, &above, &down, &hit_pt, &hit_n))
 		return FALSE;
-	if (hit_n.k <= 0.55f)
+	if (hit_n.k <= 0.45f)
 		return FALSE;
-	inv_nk = MIN(1.0f / hit_n.k, 1.45f);
+	inv_nk = MIN(1.0f / hit_n.k, 2.25f);
 	min_com_z = hit_pt.z + spv3_prop_support_distance(prop, &hit_n) * inv_nk;
 	return com.z <= min_com_z + 0.03f;
 }
@@ -3186,6 +3264,38 @@ static boolean spv3_prop_commit_scenery_transform(
 	}
 	if (TEST_FLAG(obj->object.flags, _object_outside_of_map_bit))
 	{
+		if (prop->grounded)
+		{
+			static real const nudge_z[2] = { 0.04f, 0.10f };
+			real base_z = prop->pos.z;
+			int n;
+
+			for (n = 0; n < 2; n++)
+			{
+				prop->pos.z = base_z + nudge_z[n];
+				object_set_position(prop->object_index, &prop->pos, &prop->rot.forward, &prop->rot.up);
+				obj = object_try_and_get_and_verify_type(prop->object_index, _object_mask_scenery);
+				if (!obj)
+				{
+					prop->active = FALSE;
+					return FALSE;
+				}
+				if (!TEST_FLAG(obj->object.flags, _object_outside_of_map_bit))
+				{
+					prop->vel.i *= 0.5f;
+					prop->vel.j *= 0.5f;
+					if (prop->vel.k < 0.0f)
+						prop->vel.k = 0.0f;
+					prop->ang_vel.i *= 0.35f;
+					prop->ang_vel.j *= 0.35f;
+					prop->ang_vel.k *= 0.35f;
+					prop->outside_rollback_count = 0;
+					spv3_prop_rebuild_matrices(prop);
+					return TRUE;
+				}
+			}
+			prop->pos.z = base_z;
+		}
 		prop->pos = *prev_pos;
 		prop->rot = *prev_rot;
 		object_set_position(prop->object_index, &prop->pos, &prop->rot.forward, &prop->rot.up);
@@ -3196,6 +3306,7 @@ static boolean spv3_prop_commit_scenery_transform(
 		prop->ang_vel.i *= 0.35f;
 		prop->ang_vel.j *= 0.35f;
 		prop->ang_vel.k *= 0.35f;
+		prop->outside_rollback_count++;
 		obj = object_try_and_get_and_verify_type(prop->object_index, _object_mask_scenery);
 		if (!obj || TEST_FLAG(obj->object.flags, _object_outside_of_map_bit))
 		{
@@ -3205,6 +3316,7 @@ static boolean spv3_prop_commit_scenery_transform(
 				object_set_position(prop->object_index, &prop->pos, &prop->rot.forward, &prop->rot.up);
 			prop->vel.i = prop->vel.j = prop->vel.k = 0.0f;
 			prop->ang_vel.i = prop->ang_vel.j = prop->ang_vel.k = 0.0f;
+			prop->outside_rollback_count = 0;
 			prop->grounded = TRUE;
 			prop->awake = FALSE;
 		}
@@ -3212,6 +3324,18 @@ static boolean spv3_prop_commit_scenery_transform(
 		{
 			prop->vel.k = 0.0f;
 			prop->ang_vel.i = prop->ang_vel.j = prop->ang_vel.k = 0.0f;
+			prop->outside_rollback_count = 0;
+			prop->grounded = TRUE;
+			prop->awake = FALSE;
+		}
+		else if (prop->outside_rollback_count >= 4)
+		{
+			prop->pos = prop->init_pos;
+			prop->rot = prop->init_rot;
+			object_set_position(prop->object_index, &prop->pos, &prop->rot.forward, &prop->rot.up);
+			prop->vel.i = prop->vel.j = prop->vel.k = 0.0f;
+			prop->ang_vel.i = prop->ang_vel.j = prop->ang_vel.k = 0.0f;
+			prop->outside_rollback_count = 0;
 			prop->grounded = TRUE;
 			prop->awake = FALSE;
 		}
@@ -3224,6 +3348,7 @@ static boolean spv3_prop_commit_scenery_transform(
 		spv3_prop_rebuild_matrices(prop);
 		return FALSE;
 	}
+	prop->outside_rollback_count = 0;
 	return TRUE;
 }
 
@@ -3254,6 +3379,7 @@ static void spv3_prop_wake_supported_above(
 			cand->grounded = FALSE;
 			cand->sleep_timer = 0.0f;
 			cand->moving_sec = 0.0f;
+			cand->outside_rollback_count = 0;
 		}
 	}
 
@@ -3288,6 +3414,7 @@ static void spv3_prop_wake_supported_above(
 		cand->grounded = FALSE;
 		cand->sleep_timer = 0.0f;
 		cand->moving_sec = 0.0f;
+		cand->outside_rollback_count = 0;
 	}
 }
 

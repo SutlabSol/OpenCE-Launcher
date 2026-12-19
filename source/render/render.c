@@ -414,6 +414,8 @@ void render_frame_pregame(
 
 	halo_screen_ui_offset(TRUE);
 	render_ui_widgets(0, &window->rasterizer_camera.viewport_bounds);
+	/* port: SPV3 campaign skulls UI checkmarks */
+	opensauce_hs_draw_skulls_ui();
 	/* port: a network game's text chat over its lobby's menus */
 	network_chat_draw_screen();
 	halo_screen_ui_offset(FALSE);
@@ -782,6 +784,7 @@ static void render_window(
 							if (pp_params.visor > 0.001f && opensauce_hs_has_visor_bitmaps())
 							{
 								int slot;
+								pp_params.visor_is_lumoria = pp_cfg.visor_is_lumoria ? 1 : 0;
 								for (slot = 0; slot < XGPU_SPV3_VISOR_LAYERS; slot++)
 								{
 									long btag = opensauce_hs_get_visor_bitmap_tag(slot);

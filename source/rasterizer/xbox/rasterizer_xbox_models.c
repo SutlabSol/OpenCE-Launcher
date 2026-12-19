@@ -122,6 +122,9 @@ symbols in this file:
 #include "rasterizer/xbox/rasterizer_xbox_pixel_shader.h"
 #include "rasterizer/xbox/rasterizer_xbox_draw_primitives.h"
 #include "rasterizer/xbox/rasterizer_xbox_internal.h"
+
+/* port: per-surface SSR reflectivity hint for SPV3 GL post-process */
+extern void halo_spv3_ssr_set_reflectivity(float reflectivity, int transparent_write);
 #include "rasterizer/xbox/rasterizer_xbox_models.h"
 #include "held_weapon_lighting.h" /* port: port/linux/game/held_weapon_lighting.c */
 #include "modern_shadows.h" /* port: receiver-specific shadow maps */
@@ -1567,6 +1570,13 @@ void rasterizer_model_draw_environment_shader(
 				PS_REGISTER_T2 | PS_CHANNEL_ALPHA,
 				0));
 
+		/* port: mark reflective environment-shader model surfaces in SPV3 SSR mask */
+		if (shader_environment->environment.reflection.cube_map.index != NONE &&
+			(perpendicular_brightness > 0.0f || parallel_brightness > 0.0f))
+		{
+			real refl = MAX(perpendicular_brightness, parallel_brightness) * 0.85f;
+			halo_spv3_ssr_set_reflectivity((float)PIN(refl, 0.0f, 1.0f), FALSE);
+		}
 		rasterizer_draw(
 			triangle_buffer,
 			dynamic_triangle_buffer_index,
@@ -1574,6 +1584,7 @@ void rasterizer_model_draw_environment_shader(
 			triangle_count,
 			vertex_buffer,
 			dynamic_vertex_buffer_index);
+		halo_spv3_ssr_set_reflectivity(0.0f, FALSE);
 
 		IDirect3DDevice8_SetRenderState(
 			global_d3d_device,
@@ -2362,6 +2373,12 @@ void _rasterizer_model_draw(
 
 				/* port: boost only the optional AR display material draw. */
 				ammo_counter_lighting_draw_begin(shader, pixel_shader.rgb_outputs[7]);
+				/* port: mark reflective model surfaces in SPV3 SSR mask */
+				if (shader_model->model.reflection_cube_map.index != NONE && reflection_fraction > 0.0f)
+				{
+					real refl = MAX(perpendicular.alpha, parallel.alpha) * 0.85f;
+					halo_spv3_ssr_set_reflectivity((float)PIN(refl, 0.0f, 1.0f), FALSE);
+				}
 
 				IDirect3DDevice8_SetRenderState(
 					global_d3d_device,
@@ -2452,6 +2469,7 @@ void _rasterizer_model_draw(
 					}
 				}
 				/* port: restore the display output before fog or another material. */
+				halo_spv3_ssr_set_reflectivity(0.0f, FALSE);
 				ammo_counter_lighting_draw_end();
 			}
 

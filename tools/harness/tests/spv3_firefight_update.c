@@ -63,6 +63,14 @@ int opensauce_weapon_trigger_backups[OPENSAUCE_MAX_WEAPON_TRIGGER_BACKUPS];
 long opensauce_ui_widget_count;
 short opensauce_aa_effect_index;
 short opensauce_hud_effect_index;
+short opensauce_rain_effect_index;
+real opensauce_rain_frequency;
+short opensauce_skulls_effect_index;
+short opensauce_skulls_instance_index;
+unsigned long opensauce_skulls_ui_mask;
+long opensauce_checkmark_bitmap_tag;
+boolean opensauce_skulls_ui_session_touched;
+boolean opensauce_hud_is_lumoria;
 long opensauce_aa_icon_index;
 real opensauce_hud_walk;
 real opensauce_ctn_time;
@@ -138,6 +146,7 @@ static long opensauce_spv3_skulls_pack(void) { return 0; }
 static void opensauce_spv3_skulls_unpack(long mask) { (void)mask; }
 static long opensauce_spv3_custom_pack(void) { return 0; }
 static long config_integer(char const *name) { (void)name; return 0; }
+static int config_write(char const *name, char const *value) { (void)name; (void)value; return 1; }
 static void error(int level, char const *fmt, ...) { (void)level; (void)fmt; }
 
 enum

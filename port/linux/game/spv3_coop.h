@@ -53,6 +53,7 @@ boolean spv3_coop_handle_lost_map(void);
 boolean spv3_coop_suppress_dead_camera(void);
 boolean spv3_coop_fast_spawn(void);
 void spv3_coop_host_note_loadout_ui_opened(void);
+boolean spv3_coop_host_handle_scripted_ui_widget(char const *widget_name);
 boolean spv3_coop_client_handle_widget_script(char const *script_name);
 
 boolean spv3_coop_get_local_postprocess(real *visr, real *visr_flare, real *thermal, real *reflex, real *sprint);

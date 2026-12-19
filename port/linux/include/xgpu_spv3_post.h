@@ -52,6 +52,7 @@ struct xgpu_spv3_post_params
 	void const *lens_dirt_texture;
 	void const *noise_texture;
 	int window_index;
+	int visor_is_lumoria;
 };
 
 #endif /* __XGPU_SPV3_POST_H */

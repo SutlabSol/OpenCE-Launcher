@@ -129,6 +129,7 @@ struct spv3_loose_prop
 
 	real_point3d bounds_center;
 	real bounds_radius;
+	short outside_rollback_count;
 };
 
 struct spv3_swaying_plant

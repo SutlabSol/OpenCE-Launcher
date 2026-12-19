@@ -1431,6 +1431,175 @@ static int test_scenery_antifreeze_and_eviction(void)
 	return 0;
 }
 
+static int test_scenery_ground_contact_stability(void)
+{
+	struct spv3_loose_prop uplink;
+	real prev_x;
+	real max_z;
+	int step;
+	int tick;
+
+	/* 1. Oblique grazing slide: tall bottom-pivoted prop matching c_uplink moves smoothly along z=0
+	   without forward teleportation or sky-launching. */
+	memset(&uplink, 0, sizeof(uplink));
+	uplink.active = TRUE;
+	uplink.awake = TRUE;
+	uplink.grounded = TRUE;
+	uplink.object_index = 1;
+	uplink.node_count = 1;
+	uplink.mass_kg = 40.0f;
+	uplink.local_center.z = 0.75f;
+	uplink.half_extents.i = 0.45f;
+	uplink.half_extents.j = 0.45f;
+	uplink.half_extents.k = 0.75f;
+	uplink.radius = 0.45f;
+	uplink.pos.z = 0.0f;
+	uplink.init_pos = uplink.pos;
+	uplink.rot.forward.i = 1.0f; uplink.rot.left.j = 1.0f; uplink.rot.up.k = 1.0f;
+	uplink.init_rot = uplink.rot;
+	uplink.vel.i = 3.5f;
+	uplink.vel.k = -0.05f;
+
+	prev_x = uplink.pos.x;
+	max_z = uplink.pos.z;
+	for (step = 0; step < 60; ++step)
+	{
+		real expected_max_step = MAX(uplink.vel.i, 0.0f) * SPV3_RAGDOLL_FIXED_DT + 0.02f;
+		spv3_prop_solve_step(&uplink, SPV3_RAGDOLL_FIXED_DT, 3.20866f, floor_collide, NULL);
+		if (uplink.pos.x - prev_x > expected_max_step)
+		{
+			fprintf(stderr, "FAIL oblique ground slide teleported (dx=%.4f max=%.4f step=%d)\n",
+				uplink.pos.x - prev_x, expected_max_step, step);
+			return 1;
+		}
+		if (uplink.pos.x < prev_x - 0.001f)
+		{
+			fprintf(stderr, "FAIL oblique ground slide moved backwards (step=%d)\n", step);
+			return 1;
+		}
+		if (uplink.pos.z > max_z)
+			max_z = uplink.pos.z;
+		prev_x = uplink.pos.x;
+	}
+	if (max_z > 0.05f)
+	{
+		fprintf(stderr, "FAIL oblique ground slide launched upward (max_z=%.4f)\n", max_z);
+		return 1;
+	}
+	for (step = 0; step < 300 && uplink.awake; ++step)
+		spv3_prop_solve_step(&uplink, SPV3_RAGDOLL_FIXED_DT, 3.20866f, floor_collide, NULL);
+	if (uplink.awake || !uplink.grounded || !assert_near(uplink.pos.z, 0.0f, 0.005f, "grazing slide flush z"))
+		return 1;
+
+	/* 2. Tilted prop (25 deg) settles flat onto z=0 without bobbing. */
+	{
+		real c = 0.9063078f; /* cos(25 deg) */
+		real s = 0.4226183f; /* sin(25 deg) */
+		uplink.awake = TRUE;
+		uplink.grounded = FALSE;
+		uplink.pos.x = 0.0f; uplink.pos.y = 0.0f; uplink.pos.z = 0.6f;
+		uplink.init_pos = uplink.pos;
+		uplink.vel.i = uplink.vel.j = uplink.vel.k = 0.0f;
+		uplink.ang_vel.i = uplink.ang_vel.j = uplink.ang_vel.k = 0.0f;
+		uplink.moving_sec = 0.0f; uplink.sleep_timer = 0.0f;
+		uplink.rot.forward.i = c;    uplink.rot.forward.j = 0.0f; uplink.rot.forward.k = -s;
+		uplink.rot.left.i    = 0.0f; uplink.rot.left.j    = 1.0f; uplink.rot.left.k    = 0.0f;
+		uplink.rot.up.i      = s;    uplink.rot.up.j      = 0.0f; uplink.rot.up.k      = c;
+		for (step = 0; step < 300 && uplink.awake; ++step)
+			spv3_prop_solve_step(&uplink, SPV3_RAGDOLL_FIXED_DT, 3.20866f, floor_collide, NULL);
+		if (uplink.awake || !uplink.grounded || uplink.rot.up.k <= 0.99f ||
+			!assert_near(uplink.pos.z, 0.0f, 0.005f, "tilted settle pos.z"))
+		{
+			fprintf(stderr, "FAIL tilted prop did not settle upright (awake=%d up.k=%.4f z=%.4f)\n",
+				(int)uplink.awake, uplink.rot.up.k, uplink.pos.z);
+			return 1;
+		}
+	}
+
+	/* 3. Moderate ~40-deg hillside (hit_n.k = 0.64) counts as ground and supports resting. */
+	{
+		real_vector3d slope_n = { 0.768375f, 0.0f, 0.64f };
+		uplink.awake = TRUE;
+		uplink.grounded = FALSE;
+		uplink.pos.x = 0.0f; uplink.pos.y = 0.0f; uplink.pos.z = 0.4f;
+		uplink.vel.i = uplink.vel.j = uplink.vel.k = 0.0f;
+		uplink.ang_vel.i = uplink.ang_vel.j = uplink.ang_vel.k = 0.0f;
+		uplink.rot.forward.i = 1.0f; uplink.rot.forward.j = 0.0f; uplink.rot.forward.k = 0.0f;
+		uplink.rot.left.i    = 0.0f; uplink.rot.left.j    = 1.0f; uplink.rot.left.k    = 0.0f;
+		uplink.rot.up.i      = 0.0f; uplink.rot.up.j      = 0.0f; uplink.rot.up.k      = 1.0f;
+		/* Verify slope_n normalized */
+		spv3_rd_vec_norm(&slope_n);
+		if (!spv3_prop_check_static_ground(&uplink, slope45_collide))
+		{
+			fprintf(stderr, "FAIL 45-deg slope should pass static ground check (>0.45)\n");
+			return 1;
+		}
+	}
+
+	/* 4. Grounded hill-seam _object_outside_of_map_bit recovers via upward nudge without mid-air snap. */
+	reset_scenery_fixture();
+	{
+		real_point3d ground_pos = { 0.0f, 0.0f, 0.0f };
+		struct spv3_loose_prop *p = &spv3_loose_prop_pool[0];
+		init_mock_scenery_object(0, ground_pos);
+		*p = uplink;
+		p->object_index = 0;
+		p->definition_index = 42;
+		p->pos = ground_pos;
+		p->init_pos = ground_pos;
+		p->grounded = TRUE;
+		p->awake = TRUE;
+		p->outside_rollback_count = 0;
+		p->vel.i = 0.5f; p->vel.j = 0.0f; p->vel.k = 0.0f;
+		p->rot.forward.i = 1.0f; p->rot.forward.j = 0.0f; p->rot.forward.k = 0.0f;
+		p->rot.left.i    = 0.0f; p->rot.left.j    = 1.0f; p->rot.left.k    = 0.0f;
+		p->rot.up.i      = 0.0f; p->rot.up.j      = 0.0f; p->rot.up.k      = 1.0f;
+		p->init_rot = p->rot;
+		mock_force_outside_once = TRUE;
+		spv3_ragdoll_scenery_tick();
+		if (!assert_near(p->pos.z, 0.04f, 0.002f, "grounded seam upward nudge") ||
+			TEST_FLAG(mock_objects[0].object.flags, _object_outside_of_map_bit) ||
+			p->outside_rollback_count != 0)
+		{
+			fprintf(stderr, "FAIL grounded seam nudge failed (z=%.4f rollbacks=%d)\n",
+				p->pos.z, (int)p->outside_rollback_count);
+			return 1;
+		}
+	}
+
+	/* 5. Airborne repeated _object_outside_of_map_bit caps at 4 rollbacks and sleeps at init_pos. */
+	reset_scenery_fixture();
+	{
+		real_point3d spawn_pos = { 1.0f, 0.0f, 0.0f };
+		real_point3d air_pos = { 1.0f, 0.0f, 3.0f };
+		struct spv3_loose_prop *p = &spv3_loose_prop_pool[0];
+		init_mock_scenery_object(0, air_pos);
+		*p = uplink;
+		p->object_index = 0;
+		p->definition_index = 42;
+		p->pos = air_pos;
+		p->init_pos = spawn_pos;
+		p->grounded = FALSE;
+		p->awake = TRUE;
+		p->outside_rollback_count = 0;
+		p->vel.i = 0.5f; p->vel.j = 0.0f; p->vel.k = 0.0f;
+		for (tick = 0; tick < 4; ++tick)
+		{
+			mock_force_outside_once = TRUE;
+			spv3_ragdoll_scenery_tick();
+		}
+		if (p->awake || !p->grounded || p->outside_rollback_count != 0 ||
+			!assert_near(p->pos.x, spawn_pos.x, 1.0e-5f, "rollback cap init x") ||
+			!assert_near(p->pos.z, spawn_pos.z, 1.0e-5f, "rollback cap init z"))
+		{
+			fprintf(stderr, "FAIL airborne rollback cap did not terminate (awake=%d grounded=%d count=%d)\n",
+				(int)p->awake, (int)p->grounded, (int)p->outside_rollback_count);
+			return 1;
+		}
+	}
+	return 0;
+}
+
 static int test_ragdoll_cross_cluster_visibility(void)
 {
 	long rendered[16];
@@ -1534,6 +1703,9 @@ int main(int argc, char **argv)
 	}
 	if (strcmp(argv[1], "scenery-antifreeze-and-eviction") == 0) {
 		return test_scenery_antifreeze_and_eviction();
+	}
+	if (strcmp(argv[1], "scenery-ground-contact-stability") == 0) {
+		return test_scenery_ground_contact_stability();
 	}
 	if (strcmp(argv[1], "ragdoll-cross-cluster-visibility") == 0) {
 		return test_ragdoll_cross_cluster_visibility();

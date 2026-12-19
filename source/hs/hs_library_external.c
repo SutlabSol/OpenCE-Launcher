@@ -108,6 +108,7 @@ symbols in this file:
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #include "coop_scripts.h" /* port: port/linux/game/coop_scripts.c */
 #include "spv3_coop.h" /* port: port/linux/game/spv3_coop.h */
+#include "cache_subengine.h" /* port: port/linux/game/cache_subengine.h */
 
 /* ---------- constants */
 
@@ -657,8 +658,12 @@ void hs_object_set_shield(
 			shield_vitality = 0.f;
 		else if (shield_vitality > 1.f)
 			shield_vitality = 1.f;
-		object->object.shield_vitality =
-			object->object.maximum_shield_vitality * shield_vitality;
+		/* port: CE/SPV3 armor_module_*.ctrl devices have collision_model=NONE
+		   (maximum_shield_vitality == 0.0f) and rely on object_set_shield
+		   setting shield_vitality directly for shader battery brightness */
+		object->object.shield_vitality = cache_subengine_is_custom_edition_family()
+			? shield_vitality
+			: (object->object.maximum_shield_vitality * shield_vitality);
 	}
 
 	return;
