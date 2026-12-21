@@ -88,6 +88,7 @@ def _extract_under_test() -> str:
         function(ragdoll_c, "spv3_prop_rebuild_matrices"),
         function(ragdoll_c, "spv3_prop_apply_blast"),
         function(ragdoll_c, "spv3_prop_align_nearest_face"),
+        function(ragdoll_c, "spv3_prop_solve_step_internal"),
         function(ragdoll_c, "spv3_prop_solve_step_ex"),
         function(ragdoll_c, "spv3_prop_solve_step"),
         function(ragdoll_c, "spv3_prop_check_static_ground"),
@@ -103,6 +104,7 @@ def _extract_under_test() -> str:
         function(ragdoll_c, "spv3_ragdoll_adjust_bounding_sphere"),
         function(ragdoll_c, "spv3_ragdoll_include_rendered_objects"),
         function(ragdoll_c, "spv3_ragdoll_rebuild_matrices"),
+        function(ragdoll_c, "spv3_ragdoll_solve_body_internal"),
         function(ragdoll_c, "spv3_ragdoll_solve_body"),
         function(tr_c, "opensauce_transform_fix_should_release"),
     ]

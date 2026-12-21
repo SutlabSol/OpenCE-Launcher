@@ -69,7 +69,6 @@ extern char *platform_read_host_file(char const *host_path, size_t max_bytes, si
 extern void platform_free_host_buffer(void *buffer);
 
 extern struct data_array *player_data;
-extern short hs_runtime_port_scenario_boolean(char const *name);
 #else
 #ifdef _WIN32
 #include <windows.h>
@@ -152,10 +151,19 @@ struct ce_lua_manager_state
 	char map_full[256];
 	char map_leaf[128];
 	long spawns_this_tick;
-	long active_script_idx;
 };
 
 static struct ce_lua_manager_state g_lua_mgr;
+
+static long ce_lua_local_player_slot(void)
+{
+#ifndef CE_LUA_STANDALONE_TEST
+	long lp = local_player_get_player_index(0);
+	if (lp != NONE)
+		return DATUM_INDEX_TO_ABSOLUTE_INDEX(lp);
+#endif
+	return 0;
+}
 
 /* ---------- host bridge shims for standalone tests */
 
@@ -638,7 +646,7 @@ static void ce_lua_sync_globals(struct ce_lua_script_vm *vm)
 	lua_setglobal(L, "server_type");
 	lua_pushboolean(L, game_time_get_paused() ? 1 : 0);
 	lua_setglobal(L, "game_is_paused");
-	lua_pushinteger(L, 0);
+	lua_pushinteger(L, (lua_Integer)ce_lua_local_player_slot());
 	lua_setglobal(L, "local_player_index");
 #else
 	lua_pushstring(L, "local");
@@ -957,16 +965,18 @@ static int l_io_open(lua_State *L)
 			free_entire_text_file(text);
 			return l_sandbox_denied_nil(L);
 		}
-		lua_newtable(L);
 		lua_pushlstring(L, text, flen);
+		free_entire_text_file(text);
+		lua_newtable(L);
+		lua_pushvalue(L, -2);
 		lua_setfield(L, -2, "_data");
+		lua_remove(L, -2);
 		lua_pushinteger(L, 0);
 		lua_setfield(L, -2, "_pos");
 		lua_pushcfunction(L, l_io_handle_read); lua_setfield(L, -2, "read");
 		lua_pushcfunction(L, l_io_null_noop_true); lua_setfield(L, -2, "close");
 		lua_pushcfunction(L, l_io_null_noop_true); lua_setfield(L, -2, "flush");
 		lua_pushcfunction(L, l_sandbox_denied_nil); lua_setfield(L, -2, "write");
-		free_entire_text_file(text);
 		return 1;
 	}
 }
@@ -1540,7 +1550,7 @@ static int l_get_object(lua_State *L)
 
 static int l_get_player(lua_State *L)
 {
-	lua_Integer idx = luaL_optinteger(L, 1, 0);
+	lua_Integer idx = luaL_optinteger(L, 1, (lua_Integer)ce_lua_local_player_slot());
 	unsigned long vaddr = ce_lua_vmem_get_player_vaddr((long)idx);
 	if (!vaddr)
 		return 0;
@@ -1550,7 +1560,7 @@ static int l_get_player(lua_State *L)
 
 static int l_get_dynamic_player(lua_State *L)
 {
-	lua_Integer idx = luaL_optinteger(L, 1, 0);
+	lua_Integer idx = luaL_optinteger(L, 1, (lua_Integer)ce_lua_local_player_slot());
 	unsigned long pv = ce_lua_vmem_get_player_vaddr((long)idx);
 	unsigned long uid = 0;
 	unsigned long ov;
@@ -1568,7 +1578,7 @@ static int l_get_dynamic_player(lua_State *L)
 
 static int l_player_present(lua_State *L)
 {
-	lua_Integer idx = luaL_optinteger(L, 1, 0);
+	lua_Integer idx = luaL_optinteger(L, 1, (lua_Integer)ce_lua_local_player_slot());
 	lua_pushboolean(L, ce_lua_vmem_get_player_vaddr((long)idx) != 0);
 	return 1;
 }
@@ -1657,7 +1667,7 @@ static int try_handle_legacy_throttle_script(char const *expr)
 	   if (and (= (unit_data_get_integer ... current_weapon_index) N) (< (... zoom_level) 255)) (set_digital_forward_throttle P V1) (set_digital_forward_throttle P V2) */
 	if (strstr(expr, "current_weapon_index") && strstr(expr, "zoom_level"))
 	{
-		unsigned long pv = ce_lua_vmem_get_player_vaddr(0);
+		unsigned long pv = ce_lua_vmem_get_player_vaddr(ce_lua_local_player_slot());
 		unsigned long uid = 0;
 		unsigned long ov = 0;
 		long target_idx = 0;
@@ -1897,7 +1907,7 @@ static int l_spawn_object_common(lua_State *L)
 
 	if (g_lua_mgr.is_downloaded)
 		return 0;
-	if (lua_isstring(L, 1))
+	if (lua_type(L, 1) == LUA_TSTRING)
 		group_tag = parse_fourcc(lua_tostring(L, 1));
 	else if (lua_isinteger(L, 1))
 	{
@@ -2330,13 +2340,13 @@ static int l_opence_players_count(lua_State *L)
 
 static int l_opence_players_local_index(lua_State *L)
 {
-	lua_pushinteger(L, 0);
+	lua_pushinteger(L, (lua_Integer)ce_lua_local_player_slot());
 	return 1;
 }
 
 static int l_opence_players_get(lua_State *L)
 {
-	lua_Integer slot = luaL_optinteger(L, 1, 0);
+	lua_Integer slot = luaL_optinteger(L, 1, (lua_Integer)ce_lua_local_player_slot());
 	unsigned long pv = ce_lua_vmem_get_player_vaddr((long)slot);
 	unsigned long team = 0, unit_id = 0xFFFFFFFFUL;
 	unsigned short kills = 0, deaths = 0;
@@ -2588,7 +2598,7 @@ static int l_opence_tags_list(lua_State *L)
 static int set_opensauce_pp_kind(lua_State *L, short kind)
 {
 	float v = (float)luaL_optnumber(L, 1, 1.0);
-	if (v != v)
+	if (v != v || (v - v) != 0.0f)
 	{
 		lua_pushboolean(L, 0);
 		return 1;
@@ -3170,7 +3180,9 @@ void ce_lua_on_map_load(char const *scenario_name)
 			root_count++;
 		}
 	}
-	else if (scenario_name && lua_strnicmp(scenario_name, "custom_maps\\", 12) == 0)
+	else if (scenario_name &&
+		(lua_strnicmp(scenario_name, "custom_maps\\", 12) == 0 ||
+		 lua_strnicmp(scenario_name, "custom_maps/", 12) == 0))
 	{
 		if (*config_string("paths.custom_maps"))
 			snprintf(root_bufs[root_count], CE_LUA_PATH_CAP, "%s/lua", config_string("paths.custom_maps"));

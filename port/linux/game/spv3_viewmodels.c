@@ -9,11 +9,9 @@ SPV3-only DOOM Mode (centered viewmodels from doom.bin), Photo Mode
 #include "interface/hud.h"
 #include "interface/ui_widget.h"
 #include "items/item_definitions.h"
-#include "items/weapon_definitions.h"
 #include "main/main.h"
-#include "scenario/scenario.h"
+#include "cache_subengine.h"
 #include "launchpad_mode.h"
-#include "opensauce_hs.h"
 #include "spv3_viewmodels.h"
 
 #include <ctype.h>
@@ -265,7 +263,6 @@ boolean spv3_viewmodels_parse_xml(
 		char const *w_close;
 		char const *name_open;
 		char const *name_close;
-		char const *self_empty;
 		struct spv3_viewmodel_entry entry;
 
 		if (!w_open)
@@ -276,22 +273,18 @@ boolean spv3_viewmodels_parse_xml(
 			break;
 
 		memset(&entry, 0, sizeof(entry));
-		self_empty = spv3_vm_find_tag_ci(w_open, w_close, "<Name");
 		name_open = spv3_vm_find_tag_ci(w_open, w_close, "<Name>");
-		if (name_open)
-		{
-			name_open += 6;
-			name_close = spv3_vm_find_tag_ci(name_open, w_close, "</Name>");
-			if (name_close && name_close > name_open)
-			{
-				spv3_vm_decode_entities(name_open, (size_t)(name_close - name_open),
-					entry.name, sizeof(entry.name));
-			}
-		}
-		else if (!self_empty)
+		if (!name_open)
 		{
 			cursor = w_close + 9;
 			continue;
+		}
+		name_open += 6;
+		name_close = spv3_vm_find_tag_ci(name_open, w_close, "</Name>");
+		if (name_close && name_close > name_open)
+		{
+			spv3_vm_decode_entities(name_open, (size_t)(name_close - name_open),
+				entry.name, sizeof(entry.name));
 		}
 
 		if (spv3_vm_parse_real_element(w_open, w_close, "<I>", "</I>", &entry.i) &&
@@ -408,7 +401,7 @@ boolean spv3_viewmodels_lookup(
 
 static boolean spv3_vm_is_spv3_context(void)
 {
-	return launchpad_is_spv3_theme_active() != 0;
+	return cache_subengine_is_spv3() && launchpad_is_spv3_theme_active() != 0;
 }
 
 static void spv3_vm_refresh_flags(

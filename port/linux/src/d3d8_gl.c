@@ -3093,7 +3093,7 @@ static BOOL bind_targets(BOOL *has_depth)
 	if (samples)
 	{
 #ifndef HALO_GLES
-		GLuint visr_fb = (spv3_visr_mrt.active && color == render_target_get(&device.back_buffer)) ?
+		GLuint visr_fb = (color && spv3_visr_mrt.active && color == render_target_get(&device.back_buffer)) ?
 			spv3_visr_scene_framebuffer(color->target.multisample, depth ? &depth->target : NULL, samples) : 0;
 		if (visr_fb)
 			state_framebuffer(visr_fb);
@@ -3110,7 +3110,7 @@ static BOOL bind_targets(BOOL *has_depth)
 	else
 	{
 #ifndef HALO_GLES
-		GLuint visr_fb = (spv3_visr_mrt.active && color == render_target_get(&device.back_buffer)) ?
+		GLuint visr_fb = (color && spv3_visr_mrt.active && color == render_target_get(&device.back_buffer)) ?
 			spv3_visr_scene_framebuffer(color->target.texture, depth ? &depth->target : NULL, 0) : 0;
 		if (visr_fb)
 			state_framebuffer(visr_fb);
@@ -5787,6 +5787,17 @@ static void framebuffers_forget(GLuint attachment, BOOL renderbuffers)
 			link = &entry->next;
 		}
 	}
+#ifndef HALO_GLES
+	if (spv3_visr_mrt.scene_fb && spv3_visr_mrt.scene_renderbuffers == renderbuffers &&
+		(spv3_visr_mrt.scene_color == attachment || spv3_visr_mrt.scene_depth == attachment))
+	{
+		glDeleteFramebuffers(1, &spv3_visr_mrt.scene_fb);
+		spv3_visr_mrt.scene_fb = 0;
+		spv3_visr_mrt.scene_color = 0;
+		spv3_visr_mrt.scene_depth = 0;
+		spv3_visr_mrt.scene_sample_depth = 0;
+	}
+#endif
 }
 
 /* frees an entry taken out of render_targets: its GL objects, the
@@ -9543,6 +9554,12 @@ void halo_spv3_visr_capture_begin(int active)
 		glBindFramebuffer(GL_FRAMEBUFFER, spv3_visr_mrt.tex_fb);
 		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, spv3_visr_mrt.tex, 0);
 		glDrawBuffers(1, &att);
+		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+		{
+			spv3_visr_mrt_dispose();
+			xgpu_gl_state_invalidate();
+			return;
+		}
 		if (samples > 0)
 		{
 			glGenRenderbuffers(1, &spv3_visr_mrt.msaa_rb);
@@ -9552,11 +9569,17 @@ void halo_spv3_visr_capture_begin(int active)
 			glBindFramebuffer(GL_FRAMEBUFFER, spv3_visr_mrt.msaa_fb);
 			glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, spv3_visr_mrt.msaa_rb);
 			glDrawBuffers(1, &att);
+			glBindRenderbuffer(GL_RENDERBUFFER, 0);
+			if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+			{
+				spv3_visr_mrt_dispose();
+				xgpu_gl_state_invalidate();
+				return;
+			}
 		}
 		spv3_visr_mrt.width = w;
 		spv3_visr_mrt.height = h;
 		spv3_visr_mrt.samples = samples;
-		xgpu_gl_state_invalidate();
 	}
 	glDisable(GL_SCISSOR_TEST);
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -9585,10 +9608,7 @@ void halo_spv3_visr_set_object_class(int class_id)
 	if (class_id < 0 || class_id > 7)
 		class_id = 0;
 	if (spv3_visr_mrt.current_class != class_id)
-	{
-		draw_flush();
 		spv3_visr_mrt.current_class = class_id;
-	}
 #else
 	(void)class_id;
 #endif
@@ -9604,7 +9624,6 @@ void halo_spv3_ssr_set_reflectivity(float reflectivity, int transparent_write)
 		return;
 	if (spv3_visr_mrt.current_ssr != r || spv3_visr_mrt.ssr_transparent_write != tw)
 	{
-		draw_flush();
 		spv3_visr_mrt.current_ssr = r;
 		spv3_visr_mrt.ssr_transparent_write = tw;
 	}
@@ -9625,6 +9644,18 @@ void halo_screen_spv3_postprocess_reset(void)
 	xgpu_post_spv3_reset();
 }
 
+#ifndef HALO_GLES
+static void spv3_visr_mrt_end_frame(void)
+{
+	if (device.gl_ready)
+		glColorMaski(1, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	spv3_visr_mrt.active = FALSE;
+	spv3_visr_mrt.current_class = 0;
+	spv3_visr_mrt.current_ssr = 0.0f;
+	spv3_visr_mrt.ssr_transparent_write = FALSE;
+}
+#endif
+
 void halo_screen_spv3_postprocess(short x0, short y0, short x1, short y1,
 	const struct xgpu_spv3_post_params *params)
 {
@@ -9641,7 +9672,12 @@ void halo_screen_spv3_postprocess(short x0, short y0, short x1, short y1,
 	int slot;
 
 	if (!device.gl_ready || !params)
+	{
+#ifndef HALO_GLES
+		spv3_visr_mrt_end_frame();
+#endif
 		return;
+	}
 	local = *params;
 	if (hdr.active)
 		local.adaptive_hdr = 0.0f;
@@ -9658,10 +9694,20 @@ void halo_screen_spv3_postprocess(short x0, short y0, short x1, short y1,
 		local.mxao_level > 0 || local.dof_level > 0 || local.motion_blur_level > 0 ||
 		local.colorblind_mode > 0 || fabsf(local.gamma - 1.0f) > 0.005f);
 	if (!active)
+	{
+#ifndef HALO_GLES
+		spv3_visr_mrt_end_frame();
+#endif
 		return;
+	}
 	target = render_target_get(&device.back_buffer);
 	if (!target)
+	{
+#ifndef HALO_GLES
+		spv3_visr_mrt_end_frame();
+#endif
 		return;
+	}
 	corners[0] = scaled_pixel(x0, target->target.scale[0]);
 	corners[1] = scaled_pixel(y0, target->target.scale[1]);
 	corners[2] = scaled_pixel(x1, target->target.scale[0]);
@@ -9737,7 +9783,6 @@ void halo_screen_spv3_postprocess(short x0, short y0, short x1, short y1,
 			noise_gl = 0;
 	}
 #ifndef HALO_GLES
-	glColorMaski(1, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	if ((local.visr > 0.001f || local.thermal > 0.001f || (local.gbuffer_enabled && local.ssr > 0.001f)) &&
 		spv3_visr_mrt.active && spv3_visr_mrt.tex)
 	{
@@ -9752,10 +9797,7 @@ void halo_screen_spv3_postprocess(short x0, short y0, short x1, short y1,
 		}
 		visr_id_tex = spv3_visr_mrt.tex;
 	}
-	spv3_visr_mrt.active = FALSE;
-	spv3_visr_mrt.current_class = 0;
-	spv3_visr_mrt.current_ssr = 0.0f;
-	spv3_visr_mrt.ssr_transparent_write = FALSE;
+	spv3_visr_mrt_end_frame();
 #endif
 	render_target_resolve(&target->target);
 	source = framebuffer_get(target->target.texture, 0);

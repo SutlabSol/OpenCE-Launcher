@@ -110,7 +110,6 @@ void ce_lua_vmem_set_host(struct ce_lua_vmem_host const *host);
 void ce_lua_vmem_reset_for_map(int disable_tag_writes);
 void ce_lua_vmem_note_checkpoint(void);
 void ce_lua_vmem_set_digital_forward_throttle(long player_slot, float value);
-float ce_lua_vmem_get_digital_forward_throttle(long player_slot);
 long ce_lua_vmem_get_ticks(void);
 
 unsigned long ce_lua_vmem_get_denied_ops(void);

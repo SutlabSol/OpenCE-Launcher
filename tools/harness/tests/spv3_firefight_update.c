@@ -31,6 +31,7 @@
 #define OPENSAUCE_YELO_GELO_REF_OFFSET 0x80U
 #define OPENSAUCE_GELO_UI_WIDGETS_OFFSET 0x8CU
 #define _error_silent 0
+#define CUSTOM_EDITION_MAXIMUM_LEVEL_NAME_LENGTH 63
 #define NUMBEROF(a) ((long)(sizeof(a) / sizeof((a)[0])))
 
 static boolean test_is_spv3;
@@ -120,6 +121,8 @@ boolean opensauce_multiplayer_draw_teammates_names;
 boolean opensauce_error_suppress_all;
 short opensauce_rasterizer_effects_level = 4;
 boolean opensauce_hud_filter;
+boolean opensauce_spv3_cfg_initialized;
+boolean opensauce_spv3_post_enabled;
 
 static boolean opensauce_finite_real(real v) { (void)v; return TRUE; }
 static boolean opensauce_cache_slice(byte const *c, unsigned long l, uint32_t a, uint32_t s, byte const **o)

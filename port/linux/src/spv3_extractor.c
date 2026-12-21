@@ -19,7 +19,6 @@ for OpenCE. Uses posix.h and pthreads across Windows/Linux without OS-specific U
 
 enum
 {
-	SPV3_MANIFEST_MAX_BYTES = 1048576,
 	SPV3_ZIP_LOCAL_SIG = 0x04034B50UL,
 	SPV3_ZIP_CD_SIG = 0x02014B50UL,
 	SPV3_ZIP_EOCD_SIG = 0x06054B50UL,
@@ -69,7 +68,7 @@ static struct
 	struct spv3_extract_plan plan;
 	struct spv3_extract_progress progress;
 	char custom_source_dir[512];
-} spv3_job = { PTHREAD_MUTEX_INITIALIZER };
+} spv3_job = { .lock = PTHREAD_MUTEX_INITIALIZER };
 
 static int spv3_stricmp(const char *a, const char *b)
 {
@@ -834,7 +833,7 @@ static int check_installer_dir(const char *candidate, char *out_data_dir, unsign
 {
 	char probe[512];
 
-	if (!candidate || !candidate[0])
+	if (!candidate || !candidate[0] || !out_data_dir || cap == 0)
 		return 0;
 	if (ends_with_ci(candidate, ".zip"))
 	{
@@ -845,8 +844,8 @@ static int check_installer_dir(const char *candidate, char *out_data_dir, unsign
 			spv3_zip_cd_free(&cd);
 			if (ok)
 			{
-				snprintf(out_data_dir, (size_t)cap, "%s", candidate);
-				return 1;
+				int sn = snprintf(out_data_dir, (size_t)cap, "%s", candidate);
+				return sn >= 0 && (unsigned long)sn < cap;
 			}
 		}
 		return 0;
@@ -861,8 +860,8 @@ static int check_installer_dir(const char *candidate, char *out_data_dir, unsign
 		return 0;
 	if (check_existing_spv3_dir(candidate, probe, sizeof(probe), NULL, NULL, NULL))
 	{
-		snprintf(out_data_dir, (size_t)cap, "%s", probe);
-		return 1;
+		int sn = snprintf(out_data_dir, (size_t)cap, "%s", probe);
+		return sn >= 0 && (unsigned long)sn < cap;
 	}
 	return 0;
 }
@@ -879,13 +878,6 @@ int spv3_extract_set_source_dir(char const *picked_path)
 	snprintf(spv3_job.custom_source_dir, sizeof(spv3_job.custom_source_dir), "%s", resolved);
 	pthread_mutex_unlock(&spv3_job.lock);
 	return 1;
-}
-
-void spv3_extract_clear_source_dir(void)
-{
-	pthread_mutex_lock(&spv3_job.lock);
-	spv3_job.custom_source_dir[0] = 0;
-	pthread_mutex_unlock(&spv3_job.lock);
 }
 
 void spv3_extract_default_dest_dir(char *out_dest_dir, unsigned long cap)
@@ -907,41 +899,6 @@ void spv3_extract_default_dest_dir(char *out_dest_dir, unsigned long cap)
 	}
 	normalize_slashes(out_dest_dir, '/');
 	trim_trailing_seps(out_dest_dir);
-}
-
-int spv3_extract_find_installer(char *out_data_dir, unsigned long cap)
-{
-	char data_spv3[512];
-	char custom_copy[512];
-	const char *cfg_spv3;
-	const char *candidates[6];
-	int n = 0, i;
-
-	if (!out_data_dir || cap == 0)
-		return 0;
-	out_data_dir[0] = 0;
-
-	pthread_mutex_lock(&spv3_job.lock);
-	snprintf(custom_copy, sizeof(custom_copy), "%s", spv3_job.custom_source_dir);
-	pthread_mutex_unlock(&spv3_job.lock);
-	if (custom_copy[0])
-		candidates[n++] = custom_copy;
-
-	cfg_spv3 = config_string("paths.spv34");
-	if (cfg_spv3 && cfg_spv3[0])
-		candidates[n++] = cfg_spv3;
-
-	platform_translate_path("d:\\SPV3.4", data_spv3, sizeof(data_spv3));
-	candidates[n++] = data_spv3;
-	candidates[n++] = "SPV3.4";
-	candidates[n++] = "../SPV3.4";
-
-	for (i = 0; i < n; i++)
-	{
-		if (check_installer_dir(candidates[i], out_data_dir, cap))
-			return 1;
-	}
-	return 0;
 }
 
 int spv3_extract_probe(
@@ -1058,10 +1015,8 @@ int spv3_extract_probe(
 			if (!split_rel_entry(rel, ent_path, sizeof(ent_path), ent_name, sizeof(ent_name)) ||
 				!classify_spv3_entry(ent_path, ent_name, &kind, rel_dest, sizeof(rel_dest)))
 			{
-				out_plan->skipped_non_runtime++;
 				continue;
 			}
-			out_plan->total_packages_in_manifest++;
 			if (out_plan->entry_count < SPV3_MAX_PLAN_ENTRIES)
 			{
 				struct spv3_extract_entry *e = &out_plan->entries[out_plan->entry_count++];
@@ -1071,11 +1026,9 @@ int spv3_extract_probe(
 
 				snprintf(e->uuid_bin, sizeof(e->uuid_bin), "%s", ent_name);
 				snprintf(e->rel_dest, sizeof(e->rel_dest), "%s", rel_dest);
-				e->compressed_size = ze->comp_size;
 				e->expected_size = ze->uncomp_size;
 				e->zip_lfh_offset = ze->lfh_offset;
 				e->zip_comp_size = ze->comp_size;
-				e->zip_uncomp_size = ze->uncomp_size;
 				e->zip_crc = ze->crc;
 				e->zip_method = ze->method;
 				e->kind = kind;
@@ -1276,16 +1229,12 @@ static int spv3_extract_one_entry_direct_zip(struct spv3_extract_plan const *pla
 
 static int spv3_extract_one_entry(struct spv3_extract_plan const *plan, struct spv3_extract_entry const *e)
 {
-	char src_path[512], dst_path[512], part_path[528];
-	FILE *in = NULL, *out = NULL;
-	unsigned char lfh[30];
-	unsigned short method, flags, name_len, extra_len;
-	unsigned long zip_crc, comp_sz, uncomp_sz;
-	unsigned long long file_size = 0, payload_off;
-	struct spv3_zip_stream zs;
-	int ok = 0, out_closed, sn;
+	char dst_path[512], part_path[528];
+	int sn;
 	char sz_txt[32], log_line[128];
 
+	if (!plan->source_is_direct_zip)
+		return 0;
 	sn = snprintf(dst_path, sizeof(dst_path), "%s/%s", plan->dest_spv3_dir, e->rel_dest);
 	if (sn < 0 || (size_t)sn >= sizeof(dst_path))
 		return 0;
@@ -1294,99 +1243,8 @@ static int spv3_extract_one_entry(struct spv3_extract_plan const *plan, struct s
 		return 0;
 
 	ensure_parent_dir(dst_path);
-	if (plan->source_is_direct_zip)
-	{
-		if (!spv3_extract_one_entry_direct_zip(plan, e, dst_path, part_path))
-			return 0;
-		format_size_short(e->expected_size, sz_txt, sizeof(sz_txt));
-		snprintf(log_line, sizeof(log_line), "[OK] %-26.26s %8s CRC-32 OK", e->rel_dest, sz_txt);
-		push_log_line(log_line);
-		return 1;
-	}
-
-	sn = snprintf(src_path, sizeof(src_path), "%s/%s", plan->source_data_dir, e->uuid_bin);
-	if (sn < 0 || (size_t)sn >= sizeof(src_path))
+	if (!spv3_extract_one_entry_direct_zip(plan, e, dst_path, part_path))
 		return 0;
-	if (!file_exists_nonempty(src_path, &file_size) || file_size < 30ULL)
-		return 0;
-	in = platform_fopen64(src_path, "rb");
-	if (!in)
-		return 0;
-	if (fread(lfh, 1, 30, in) != 30 || read_le32(lfh) != SPV3_ZIP_LOCAL_SIG)
-	{
-		fclose(in);
-		return 0;
-	}
-	flags = read_le16(lfh + 6);
-	method = read_le16(lfh + 8);
-	zip_crc = read_le32(lfh + 14);
-	comp_sz = read_le32(lfh + 18);
-	uncomp_sz = read_le32(lfh + 22);
-	name_len = read_le16(lfh + 26);
-	extra_len = read_le16(lfh + 28);
-	payload_off = 30ULL + (unsigned long long)name_len + (unsigned long long)extra_len;
-	if (payload_off > file_size || !spv3_fseek64(in, payload_off, SEEK_SET))
-	{
-		fclose(in);
-		return 0;
-	}
-	out = platform_fopen64(part_path, "wb");
-	if (!out)
-	{
-		fclose(in);
-		return 0;
-	}
-
-	memset(&zs, 0, sizeof(zs));
-	zs.in = in;
-	zs.out = out;
-	zs.comp_remaining = (flags & 0x08U) || comp_sz == 0UL ? (file_size - payload_off) : (unsigned long long)comp_sz;
-	zs.expected_size = e->expected_size;
-	zs.crc = spv3_crc32_update(0UL, NULL, 0UL);
-	zs.cancel_flag = &spv3_job.cancel_requested;
-	zs.lock = &spv3_job.lock;
-	zs.shared_file_done = &spv3_job.progress.file_bytes_done;
-	zs.shared_total_done = &spv3_job.progress.bytes_done;
-
-	if (method == SPV3_ZIP_METHOD_STORED)
-	{
-		unsigned char buf[SPV3_IO_CHUNK];
-		unsigned long long left = e->expected_size;
-		ok = 1;
-		while (left > 0)
-		{
-			size_t want = left < sizeof(buf) ? (size_t)left : sizeof(buf);
-			size_t got;
-			if (spv3_is_cancelled()) { ok = 0; break; }
-			got = fread(buf, 1, want, in);
-			if (got != want || !spv3_zip_write_cb(&zs, buf, (unsigned long)got))
-			{
-				ok = 0;
-				break;
-			}
-			left -= (unsigned long long)got;
-		}
-	}
-	else if (method == SPV3_ZIP_METHOD_DEFLATE)
-		ok = spv3_inflate_raw_cb(spv3_zip_read_cb, spv3_zip_write_cb, &zs);
-
-	fclose(in);
-	out_closed = fclose(out);
-
-	if (!ok || out_closed != 0 || spv3_is_cancelled() ||
-		zs.out_written != e->expected_size ||
-		((flags & 0x08U) == 0 && uncomp_sz != 0UL && zs.out_written != (unsigned long long)uncomp_sz) ||
-		((flags & 0x08U) == 0 && zs.crc != zip_crc))
-	{
-		remove(part_path);
-		return 0;
-	}
-	remove(dst_path);
-	if (rename(part_path, dst_path) != 0)
-	{
-		remove(part_path);
-		return 0;
-	}
 	format_size_short(e->expected_size, sz_txt, sizeof(sz_txt));
 	snprintf(log_line, sizeof(log_line), "[OK] %-26.26s %8s CRC-32 OK", e->rel_dest, sz_txt);
 	push_log_line(log_line);
@@ -1414,16 +1272,28 @@ static void spv3_write_installed_stamp(struct spv3_extract_plan const *plan)
 static void *spv3_worker_thread(void *param)
 {
 	int i;
-	struct spv3_extract_plan plan;
+	struct spv3_extract_plan *plan;
 	(void)param;
 
+	plan = (struct spv3_extract_plan *)malloc(sizeof(*plan));
+	if (!plan)
+	{
+		pthread_mutex_lock(&spv3_job.lock);
+		spv3_job.progress.state = SPV3_EXTRACT_ERROR;
+		snprintf(spv3_job.progress.error_message, sizeof(spv3_job.progress.error_message),
+			"Out of memory starting extraction");
+		spv3_job.thread_running = 0;
+		pthread_mutex_unlock(&spv3_job.lock);
+		return NULL;
+	}
+
 	pthread_mutex_lock(&spv3_job.lock);
-	plan = spv3_job.plan;
+	*plan = spv3_job.plan;
 	pthread_mutex_unlock(&spv3_job.lock);
 
-	for (i = 0; i < plan.entry_count; i++)
+	for (i = 0; i < plan->entry_count; i++)
 	{
-		struct spv3_extract_entry const *e = &plan.entries[i];
+		struct spv3_extract_entry const *e = &plan->entries[i];
 
 		if (spv3_is_cancelled())
 		{
@@ -1433,6 +1303,7 @@ static void *spv3_worker_thread(void *param)
 				"Cancelled (completed files preserved)");
 			spv3_job.thread_running = 0;
 			pthread_mutex_unlock(&spv3_job.lock);
+			free(plan);
 			return NULL;
 		}
 		if (e->already_present)
@@ -1445,7 +1316,7 @@ static void *spv3_worker_thread(void *param)
 		spv3_job.progress.file_bytes_total = e->expected_size;
 		pthread_mutex_unlock(&spv3_job.lock);
 
-		if (!spv3_extract_one_entry(&plan, e))
+		if (!spv3_extract_one_entry(plan, e))
 		{
 			pthread_mutex_lock(&spv3_job.lock);
 			if (spv3_job.cancel_requested)
@@ -1462,6 +1333,7 @@ static void *spv3_worker_thread(void *param)
 			}
 			spv3_job.thread_running = 0;
 			pthread_mutex_unlock(&spv3_job.lock);
+			free(plan);
 			return NULL;
 		}
 
@@ -1470,8 +1342,9 @@ static void *spv3_worker_thread(void *param)
 		pthread_mutex_unlock(&spv3_job.lock);
 	}
 
-	spv3_write_installed_stamp(&plan);
-	config_write("paths.spv34", plan.dest_spv3_dir);
+	spv3_write_installed_stamp(plan);
+	config_write("paths.spv34", plan->dest_spv3_dir);
+	free(plan);
 
 	pthread_mutex_lock(&spv3_job.lock);
 	spv3_job.progress.state = SPV3_EXTRACT_DONE;

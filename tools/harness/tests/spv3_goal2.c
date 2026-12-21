@@ -12,6 +12,7 @@ enum
 };
 
 static boolean test_spv3_theme = FALSE;
+static boolean test_spv3_subengine = FALSE;
 static boolean test_opensauce_map = FALSE;
 static boolean test_main_menu = FALSE;
 static unsigned long test_config_rev = 1;
@@ -24,6 +25,7 @@ static size_t test_inflate_len = 0;
 static int test_inflate_should_fail = 0;
 
 static boolean launchpad_is_spv3_theme_active(void) { return test_spv3_theme; }
+static boolean cache_subengine_is_spv3(void) { return test_spv3_subengine; }
 static boolean opensauce_map_active(void) { return test_opensauce_map; }
 static boolean main_menu_is_active(void) { return test_main_menu; }
 static unsigned long config_changes(void) { return test_config_rev; }
@@ -181,8 +183,18 @@ int main(int argc, char **argv)
 		CHECK(!spv3_photo_mode_active(), "Photo inactive outside SPV3");
 		CHECK(!spv3_cinematic_bars_hidden(), "Cinematic bars untouched outside SPV3");
 
+		/* SPV3 theme without SPV3 subengine must remain isolated */
+		test_spv3_theme = TRUE;
+		test_spv3_subengine = FALSE;
+		test_main_menu = FALSE;
+		test_config_rev++;
+		CHECK(!spv3_doom_mode_active(), "DOOM inactive without SPV3 subengine");
+		CHECK(!spv3_photo_mode_active(), "Photo inactive without SPV3 subengine");
+		CHECK(!spv3_cinematic_bars_hidden(), "Cinematic bars untouched without SPV3 subengine");
+
 		/* SPV3 context in main menu: DOOM & Photo inactive so menu camera/HUD remain normal */
 		test_spv3_theme = TRUE;
+		test_spv3_subengine = TRUE;
 		test_main_menu = TRUE;
 		test_config_rev++;
 		CHECK(!spv3_doom_mode_active(), "DOOM inactive in main menu");

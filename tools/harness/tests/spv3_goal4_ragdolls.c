@@ -39,6 +39,7 @@ typedef struct real_matrix4x3
 } real_matrix4x3;
 
 #define SPV3_RAGDOLL_FIXED_DT (1.0f / 60.0f)
+#define SPV3_RAGDOLL_MAX_MOVING_SECONDS 6.0f
 
 #include "under_test.inc"
 

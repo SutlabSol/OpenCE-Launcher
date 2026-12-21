@@ -33,7 +33,6 @@ enum
 {
 	OS_TAG_GROUP_AVTC = 'avtc',
 	OS_TAG_GROUP_AVTI = 'avti',
-	OS_TAG_GROUP_AVTO = 'avto',
 	OS_TAG_GROUP_ACTV = 'actv',
 
 	OS_AVTC_LIST_OFFSET = 0x00,
@@ -43,7 +42,6 @@ enum
 
 	OS_AVTC_TRANSFORM_STRIDE = 0x74,
 	OS_AVTC_TRANSFORM_NAME_OFFSET = 0x04,
-	OS_AVTC_TRANSFORM_AVTO_OFFSET = 0x34,
 	OS_AVTC_TRANSFORM_AVTI_OFFSET = 0x48,
 
 	OS_AVTI_TARGETS_OFFSET = 0x00,
@@ -415,7 +413,7 @@ void opensauce_transforms_on_load(
 
 			memcpy(&src_group, av + OS_AVTC_ENTRY_ACTV_OFFSET, 4);
 			memcpy(&src_actv, av + OS_AVTC_ENTRY_ACTV_OFFSET + 0x0C, 4);
-			if (src_actv == NONE || (src_group != 0 && src_group != OS_TAG_GROUP_ACTV))
+			if (src_actv == NONE || src_actv == 0 || (src_group != 0 && src_group != OS_TAG_GROUP_ACTV))
 				continue;
 
 			memcpy(&tr_count, av + OS_AVTC_ENTRY_TRANSFORMS_OFFSET, 4);

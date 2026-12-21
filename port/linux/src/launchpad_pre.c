@@ -28,9 +28,6 @@ int launchpad_pre_initial_title(void)
 
 #if defined(HALO_ANDROID) || defined(HALO_WEB)
 
-void updater_start(void);
-void updater_poll(SDL_Window *window);
-
 int launchpad_pre_run(const char *destination, int *chosen_title_out)
 {
 	(void)destination;
@@ -563,28 +560,14 @@ int launchpad_pre_run(const char *destination, int *chosen_title_out)
 					if (setup_focus != 3 && setup_focus != 5)
 						confirm_delete = 0;
 
-					if (setup_focus == 0 && !setup_spv3_only && sp.state != SPV3_EXTRACT_RUNNING)
-					{
-						char iso_path[1024] = "";
-						if (platform_pick_file("Xbox Disc Image", "iso;xiso", destination,
-							iso_path, sizeof(iso_path)))
-						{
-							platform_extract_xbox_iso_reset();
-							if (platform_extract_xbox_iso_start(iso_path, destination))
-							{
-								from_card_click = 0;
-								pending_title = _launchpad_title_opence;
-								screen = LP_SCREEN_XISO_PROGRESS;
-							}
-						}
-					}
-					else if (setup_focus == 1 && sp.state != SPV3_EXTRACT_RUNNING)
+					if (setup_focus == 1 && sp.state != SPV3_EXTRACT_RUNNING)
 					{
 						char zip_path[1024] = "";
 						if (platform_pick_file("SPV3.4 Archive", "zip", destination,
 							zip_path, sizeof(zip_path)))
 						{
 							char dest_spv3[512];
+							status_banner[0] = '\0';
 							spv3_extract_set_source_dir(zip_path);
 							snprintf(dest_spv3, sizeof(dest_spv3), "%s/spv34_maps", destination);
 							spv3_extract_probe(zip_path, dest_spv3, &spv3_plan);
@@ -596,6 +579,7 @@ int launchpad_pre_run(const char *destination, int *chosen_title_out)
 						if (platform_pick_folder(destination, dir_path, sizeof(dir_path)))
 						{
 							char dest_spv3[512];
+							status_banner[0] = '\0';
 							spv3_extract_set_source_dir(dir_path);
 							snprintf(dest_spv3, sizeof(dest_spv3), "%s/spv34_maps", destination);
 							spv3_extract_probe(dir_path, dest_spv3, &spv3_plan);

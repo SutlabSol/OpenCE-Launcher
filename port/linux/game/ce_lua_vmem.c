@@ -10,9 +10,7 @@ raw host pointer.
 
 #include "ce_lua_vmem.h"
 
-#include <ctype.h>
 #include <math.h>
-#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -261,8 +259,8 @@ static int engine_get_player_slot(long slot, struct ce_lua_vmem_player_view *out
 	out_view->dead_unit_index = p->dead_unit_index;
 	out_view->cluster_index = p->cluster_index;
 	out_view->speed_multiplier = p->speed_multiplier;
-	out_view->kills = (unsigned short)p->statistics.kills;
-	out_view->assists = (unsigned short)p->statistics.assists;
+	out_view->kills = (unsigned short)p->statistics.kills[0];
+	out_view->assists = (unsigned short)p->statistics.assists[0];
 	out_view->deaths = (unsigned short)p->statistics.deaths;
 	if (p->unit_index != NONE)
 	{
@@ -427,13 +425,6 @@ void ce_lua_vmem_set_digital_forward_throttle(long player_slot, float value)
 		g_vmem.player_controls[player_slot][2] = value;
 }
 
-float ce_lua_vmem_get_digital_forward_throttle(long player_slot)
-{
-	if (player_slot >= 0 && player_slot < CE_LUA_VMEM_CTRL_PLAYERS)
-		return g_vmem.player_controls[player_slot][2];
-	return 0.0f;
-}
-
 long ce_lua_vmem_get_ticks(void)
 {
 	struct ce_lua_vmem_host const *h = vmem_host();
@@ -506,12 +497,7 @@ unsigned long ce_lua_vmem_get_player_vaddr(long player_slot_or_handle)
 	long slot;
 	unsigned short req_salt;
 
-	if (!h || !h->get_player_capacity || !h->get_player_slot || player_slot_or_handle < 0)
-	{
-		if (player_slot_or_handle == -1L)
-			return 0;
-	}
-	if (!h || !h->get_player_capacity || !h->get_player_slot)
+	if (!h || !h->get_player_capacity || !h->get_player_slot || player_slot_or_handle == -1L)
 		return 0;
 	cap = h->get_player_capacity();
 	slot = player_slot_or_handle & 0xFFFFL;
@@ -1029,7 +1015,7 @@ static int vmem_write_raw_ex(unsigned long vaddr, size_t size, unsigned char con
 	long tag_count = 0;
 	long header_tag_count = 0;
 
-	if (size == 0 || size > 4 || !in_buf || g_vmem.tag_writes_disabled)
+	if (size == 0 || size > 4 || !in_buf)
 		return 0;
 
 	/* Tag data region: never write to header/instance table or on downloaded maps */
@@ -1040,7 +1026,7 @@ static int vmem_write_raw_ex(unsigned long vaddr, size_t size, unsigned char con
 		unsigned long off = vaddr - CE_LUA_VADDR_TAG_BASE;
 		unsigned long table_end;
 
-		if (!tag_base)
+		if (g_vmem.tag_writes_disabled || !tag_base)
 			return 0;
 		if (tag_count < 0)
 			tag_count = 0;
@@ -1192,7 +1178,7 @@ int ce_lua_vmem_read_i32(unsigned long vaddr, long *out_val)
 	unsigned long u = 0;
 	if (!ce_lua_vmem_read_u32(vaddr, &u))
 		return 0;
-	if (out_val) *out_val = (long)u;
+	if (out_val) *out_val = (long)(int)(unsigned int)u;
 	return 1;
 }
 
@@ -1213,7 +1199,7 @@ int ce_lua_vmem_read_bit(unsigned long vaddr, unsigned int bit, int *out_val)
 	unsigned long byte_off = (unsigned long)(bit >> 3);
 	unsigned long byte_addr;
 	unsigned char b = 0;
-	if (bit >= 32U || byte_off > 0xFFFFFFFFUL - vaddr)
+	if (bit >= 32U || vaddr > 0xFFFFFFFFUL || byte_off > 0xFFFFFFFFUL - vaddr)
 	{
 		ce_lua_vmem_log_denied(vaddr, "read_bit", "unmapped or invalid bit");
 		return 0;
@@ -1249,7 +1235,7 @@ int ce_lua_vmem_read_string8(unsigned long vaddr, char *buf, size_t buf_size)
 	for (i = 0; i + 1 < buf_size; i++)
 	{
 		unsigned char c = 0;
-		if ((unsigned long)i > 0xFFFFFFFFUL - vaddr || !vmem_read_raw(vaddr + (unsigned long)i, 1, &c))
+		if (vaddr > 0xFFFFFFFFUL || (unsigned long)i > 0xFFFFFFFFUL - vaddr || !vmem_read_raw(vaddr + (unsigned long)i, 1, &c))
 		{
 			if (i == 0)
 			{
@@ -1340,7 +1326,7 @@ int ce_lua_vmem_write_bit(unsigned long vaddr, unsigned int bit, int val)
 	unsigned char b = 0;
 	unsigned char mask;
 
-	if (bit >= 32U || byte_off > 0xFFFFFFFFUL - vaddr)
+	if (bit >= 32U || vaddr > 0xFFFFFFFFUL || byte_off > 0xFFFFFFFFUL - vaddr)
 	{
 		ce_lua_vmem_log_denied(vaddr, "write_bit", "unmapped or invalid bit");
 		return 0;
@@ -1372,7 +1358,7 @@ int ce_lua_vmem_write_string8(unsigned long vaddr, char const *str)
 	if (!str)
 		return 0;
 	len = strlen(str);
-	if (len > 511 || (unsigned long)len > 0xFFFFFFFFUL - vaddr)
+	if (len > 511 || vaddr > 0xFFFFFFFFUL || (unsigned long)len > 0xFFFFFFFFUL - vaddr)
 	{
 		ce_lua_vmem_log_denied(vaddr, "write_string8", "string too long or address overflow");
 		return 0;

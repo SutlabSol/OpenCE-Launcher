@@ -47,6 +47,7 @@ def _generated():
         function(rd_c, "spv3_rd_solve_distance"),
         function(rd_c, "spv3_rd_enforce_cone"),
         function(rd_c, "spv3_ragdoll_rebuild_matrices"),
+        function(rd_c, "spv3_ragdoll_solve_body_internal"),
         function(rd_c, "spv3_ragdoll_solve_body"),
     ]
     return (("under_test.inc", "\n\n".join(parts)),)
@@ -86,8 +87,8 @@ def test_spv3_goal4_config_docs_ui_and_engine_wiring():
         assert f'"{key}"' in cfg, f"missing {key} in port_config.c"
         assert env_name in cfg and env_name in readme, f"missing {env_name} in cfg/readme"
 
-    assert "#define VIDEO_CHOICES 67" in menu_inl
-    assert "#define VIDEO_ENTRIES 6" in menu_inl
+    assert "#define VIDEO_CHOICES 69" in menu_inl
+    assert "VIDEO_ENTRIES = VIDEO_PAGE_COUNT - 1" in menu_inl
     for label in (
         'L"RAGDOLL PHYSICS:"',
         'L"FLOOD:"',

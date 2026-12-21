@@ -549,6 +549,29 @@ int main(int argc, char **argv)
 		ASSERT_TRUE(strcmp(g_last_hud, "TIMER_REALLOC_OK") == 0);
 	}
 
+	/* 8. Integer spawn_object arg + non-tag vmem writes allowed when tag writes disabled */
+	{
+		static char const test_sweep[] =
+			"spawn_object(2, 'weapons\\\\pistol\\\\pistol', 1, 2, 3, 0)\n"
+			"local p = get_player(0)\n"
+			"assert(p ~= nil)\n"
+			"write_f32(p + 0x6C, 1.75)\n"
+			"assert(math.abs(read_f32(p + 0x6C) - 1.75) < 0.01)\n"
+			"write_u32(0x40440200, 0xDEADBEEF)\n";
+		unsigned long denied_before;
+		long spawned_before;
+
+		ce_lua_on_map_unload();
+		ce_lua_vmem_reset_for_map(1);
+		g_player_speed = 1.0f;
+		spawned_before = g_spawned_count;
+		denied_before = ce_lua_vmem_get_denied_ops();
+		ASSERT_TRUE(ce_lua_load_buffer("test_sweep", test_sweep, sizeof(test_sweep) - 1, "", NULL));
+		ASSERT_TRUE(g_spawned_count == spawned_before + 1L);
+		ASSERT_TRUE(fabsf(g_player_speed - 1.75f) < 0.01f);
+		ASSERT_TRUE(ce_lua_vmem_get_denied_ops() >= denied_before + 1UL);
+	}
+
 	ce_lua_dispose();
 	ASSERT_TRUE(ce_lua_active_script_count() == 0);
 	printf("ce_lua_test: ALL TESTS PASSED (denied_ops=%lu)\n", ce_lua_vmem_get_denied_ops());

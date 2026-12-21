@@ -54,7 +54,6 @@ short spv3_maps_find_display_index(char const *level_name);
 char const *spv3_maps_level_name(short display_index);
 wchar_t *spv3_maps_name(short display_index);
 wchar_t *spv3_maps_description(short display_index);
-boolean spv3_maps_is_campaign_display_index(short display_index);
 short spv3_maps_preview_frame(short display_index);
 boolean spv3_maps_is_firefight_level(char const *level_name);
 boolean spv3_yelo_scnr_path_is_firefight(char const *scnr_path);

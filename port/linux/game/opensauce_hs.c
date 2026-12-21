@@ -44,7 +44,6 @@ and yelo scenario initialization for OpenCE.
 
 enum
 {
-	OPENSAUCE_STOCK_GRAVITY_BITS = 0x3B69A000, /* unused placeholder, see OPENSAUCE_DEFAULT_GRAVITY */
 	OPENSAUCE_TAG_GROUP_YELO = 'yelo',
 	OPENSAUCE_TAG_GROUP_GELO = 'gelo',
 	OPENSAUCE_TAG_GROUP_MATG = 'matg',
@@ -141,7 +140,6 @@ union opensauce_hs_arg
 	long long_value;
 	real real_value;
 	short short_value;
-	unsigned short unsigned_short_value;
 	boolean boolean_value;
 	char const *string_value;
 };
@@ -167,7 +165,7 @@ static struct opensauce_spv3_postprocess_config opensauce_spv3_cfg = {
 	1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 1.0f, 1.0f,
 	1.0f, 1.0f, 1.0f, 1.0f,
 	1L, 0L, 0L, 0L, TRUE, TRUE,
-	0L, 0.0f, 0.0f, 0.0f, 0.0f
+	0L, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, FALSE
 };
 static boolean opensauce_spv3_post_enabled = TRUE;
 static unsigned long opensauce_spv3_cfg_changes = 0UL;
@@ -782,7 +780,7 @@ void opensauce_hs_sync_spv3_config(
 	void)
 {
 	static char const *const level3[3] = { "off", "low", "high" };
-	static char const *const blur4[4] = { "off", "mid", "low", "high" };
+	static char const *const blur4[4] = { "off", "low", "mid", "high" };
 	static char const *const cb4[4] = { "off", "protanopia", "deuteranopia", "tritanopia" };
 	char text[64];
 	real gamma_val;
@@ -880,6 +878,8 @@ static void opensauce_reset_runtime_state(
 {
 	opensauce_pp_motion_blur_enabled = FALSE;
 	opensauce_pp_motion_blur_amount = 0.0f;
+	opensauce_spv3_cfg_initialized = FALSE;
+	opensauce_spv3_post_enabled = TRUE;
 	opensauce_pp_internal_enabled = TRUE;
 	opensauce_pp_external_enabled = TRUE;
 	opensauce_pp_fxaa_enabled = FALSE;
@@ -1025,8 +1025,6 @@ void opensauce_map_on_load(
 	opensauce_reset_runtime_state();
 	if (!cache_subengine_is_spv3())
 		opensauce_reset_spv3_session_globals();
-	if (cache_subengine_is_opensauce())
-		opensauce_map_is_active = TRUE;
 	if (!tag_cache || loaded_bytes < 0x28UL)
 		return;
 	memcpy(&instances_addr, tag_cache + 0x00, sizeof(instances_addr));
@@ -1036,6 +1034,8 @@ void opensauce_map_on_load(
 	table_bytes = (uint32_t)tag_count * 0x20U;
 	if (!opensauce_cache_slice(tag_cache, loaded_bytes, instances_addr, table_bytes, &instances))
 		return;
+	if (cache_subengine_is_opensauce())
+		opensauce_map_is_active = TRUE;
 
 	for (tag_i = 0; tag_i < tag_count; tag_i++)
 	{
@@ -1171,13 +1171,12 @@ void opensauce_map_on_load(
 			{
 				opensauce_projectile_incremental_rate = 15;
 			}
-			opensauce_last_custom_flags = opensauce_spv3_custom_pack();
 			opensauce_persistence_ready = TRUE;
 			opensauce_hs_sync_spv3_config();
 			opensauce_last_custom_flags = opensauce_spv3_custom_pack();
 		}
 		error(_error_silent, "opensauce: initialized scenario (gravity=%.4f, widgets=%ld, grenades=%ld)",
-			(double)gravity_scale, opensauce_ui_widget_count, opensauce_grenade_count);
+			(double)opensauce_map_gravity_scale, opensauce_ui_widget_count, opensauce_grenade_count);
 	}
 }
 
@@ -1198,6 +1197,7 @@ void opensauce_map_dispose(
 		opensauce_persistence_ready && opensauce_map_is_main_menu)
 	{
 		long cur_skulls = opensauce_spv3_skulls_pack();
+		long cur_custom = opensauce_spv3_custom_pack();
 		char buf[32];
 
 		if (cur_skulls != opensauce_last_skulls_mask &&
@@ -1206,6 +1206,12 @@ void opensauce_map_dispose(
 			opensauce_last_skulls_mask = cur_skulls;
 			snprintf(buf, sizeof(buf), "%ld", cur_skulls);
 			config_write("spv3.skulls_mask", buf);
+		}
+		if (cur_custom != opensauce_last_custom_flags)
+		{
+			opensauce_last_custom_flags = cur_custom;
+			snprintf(buf, sizeof(buf), "%ld", cur_custom);
+			config_write("spv3.customization_flags", buf);
 		}
 	}
 	opensauce_restore_weapon_triggers();
@@ -1281,7 +1287,7 @@ void opensauce_hs_tick(
 	}
 }
 
-void opensauce_hs_get_local_postprocess(
+static void opensauce_hs_get_local_postprocess(
 	real *visr,
 	real *visr_flare,
 	real *thermal,
@@ -1323,7 +1329,7 @@ void opensauce_hs_get_local_postprocess(
 				if (strength > v) v = strength;
 				break;
 			case _opensauce_pp_kind_visr_flare:
-				if (st->fade > vf) vf = PIN(st->fade, 0.0f, 1.0f);
+				if (strength > vf) vf = strength;
 				break;
 			case _opensauce_pp_kind_thermal:
 				if (strength > th) th = strength;
@@ -1665,6 +1671,8 @@ void opensauce_hs_draw_skulls_ui(
 	if (!group || group->bitmaps.count <= 0)
 		return;
 	bitmap = TAG_BLOCK_GET_ELEMENT(&group->bitmaps, 0, struct bitmap_data);
+	if (!bitmap)
+		return;
 	ce_linear = custom_edition_cache_tags_loaded() && TEST_FLAG(bitmap->flags, 4);
 	sx = ce_linear ? (real)bitmap->width : 1.0f;
 	sy = ce_linear ? (real)bitmap->height : 1.0f;
@@ -1852,7 +1860,7 @@ void opensauce_hs_object_data_set_real_evaluate(
 		char const *subkey = args[2].string_value;
 		real value = args[3].real_value;
 
-		if (obj && key && (value == value) && value > -1.0e30f && value < 1.0e30f)
+		if (obj && key && opensauce_finite_real(value))
 		{
 			if (opensauce_stricmp(key, "current_shield") == 0)
 			{
@@ -2186,8 +2194,11 @@ void opensauce_hs_sound_set_music_gain_evaluate(
 
 	if (args)
 	{
-		sound_class_set_gain("music", args[0].real_value, 0);
-		opensauce_sound_gain_dirty = TRUE;
+		if (opensauce_finite_real(args[0].real_value))
+		{
+			sound_class_set_gain("music", args[0].real_value, 0);
+			opensauce_sound_gain_dirty = TRUE;
+		}
 		hs_return(thread_index, 0);
 	}
 }
@@ -2345,7 +2356,7 @@ void opensauce_hs_unit_data_set_real_evaluate(
 		char const *key = args[1].string_value;
 		real val = args[2].real_value;
 
-		if (unit && key && (val == val) && val > -1.0e30f && val < 1.0e30f)
+		if (unit && key && opensauce_finite_real(val))
 		{
 			if (opensauce_stricmp(key, "driver_power") == 0)
 				unit->unit.seat_power[0] = PIN(val, 0.0f, 1.0f);
@@ -2652,9 +2663,12 @@ void opensauce_hs_sound_set_effects_gain_evaluate(
 		real gain = args[0].real_value;
 		unsigned long i;
 
-		for (i = 0; i < (unsigned long)(sizeof(opensauce_sound_effect_classes) / sizeof(opensauce_sound_effect_classes[0])); i++)
-			sound_class_set_gain(opensauce_sound_effect_classes[i], gain, 0);
-		opensauce_sound_gain_dirty = TRUE;
+		if (opensauce_finite_real(gain))
+		{
+			for (i = 0; i < (unsigned long)(sizeof(opensauce_sound_effect_classes) / sizeof(opensauce_sound_effect_classes[0])); i++)
+				sound_class_set_gain(opensauce_sound_effect_classes[i], gain, 0);
+			opensauce_sound_gain_dirty = TRUE;
+		}
 		hs_return(thread_index, 0);
 	}
 }

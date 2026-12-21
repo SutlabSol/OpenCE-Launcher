@@ -9,7 +9,6 @@
 boolean yelo_maps_is_display_index(short display_index);
 boolean yelo_level_name(char const *level_name);
 void yelo_maps_rescan(void);
-short yelo_maps_count(void);
 short yelo_maps_type_count(boolean campaign);
 short yelo_maps_find(char const *level_name);
 boolean yelo_maps_campaign(short index);

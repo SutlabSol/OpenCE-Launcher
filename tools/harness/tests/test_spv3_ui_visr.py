@@ -1,5 +1,6 @@
 """SPV3.4 UI overhaul, 15-skull decimal encoding, 8-arena Firefight previews, and MRT VISR regression tests."""
 import json
+import re
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -7,7 +8,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from harness import CHECK_FAILED, ROOT, build, function, mutated, read, run  # noqa: E402
+from harness import CHECK_FAILED, ROOT, build, function, mutated, read, run, structure  # noqa: E402
 
 
 def _generated(fault_skulls=False, fault_visr=False):
@@ -31,13 +32,24 @@ def _generated(fault_skulls=False, fault_visr=False):
             "if (0 && is_dead)\n\t\t\treturn 6;",
         )
 
+    meta_match = re.search(
+        r"static\s+const\s+struct\s+spv3_map_metadata\s+spv3_campaign_meta\[\]\s*=\s*\{.*?\};",
+        maps_c,
+        flags=re.DOTALL,
+    )
+    assert meta_match, "spv3_campaign_meta table not found in spv3_maps.c"
+
     parts = [
+        "#ifndef NUMBEROF\n#define NUMBEROF(a) ((long)(sizeof(a) / sizeof((a)[0])))\n#endif",
+        structure(maps_c, "spv3_map_metadata"),
+        meta_match.group(0),
         function(os_hs_c, "opensauce_pow10"),
         pack_fn,
         function(os_hs_c, "opensauce_spv3_skulls_unpack"),
         function(os_hs_c, "opensauce_spv3_get_skulls_mask"),
         function(os_hs_c, "opensauce_spv3_set_skulls_mask"),
         function(maps_c, "spv3_level_stem"),
+        function(maps_c, "spv3_contains_ci"),
         function(maps_c, "spv3_maps_campaign_group_for_level"),
         function(maps_c, "spv3_maps_firefight_arena_for_level"),
         function(maps_c, "spv3_maps_preview_frame"),
@@ -250,8 +262,16 @@ def test_spv3_lumoria_thermal_ssr_rain_skulls_coop_and_version():
     assert "port_name_entry_active" in vk_c
     assert "!launchpad_is_spv3_theme_active() && !menu_tags_xbox_quit_only() && name_entry_active()" in function(vk_c, "port_name_entry_active")
 
-    # SemVer 3.5.5 synchronized across all manifests
-    assert "3.5.5" in read("README.md")
-    assert "v3.5.5" in read("port/windows/halo.rc")
-    assert "3,5,5," in read("tools/windows_build.py")
-    assert '"3.5.5"' in read("port/android/app/build.gradle")
+    # v3.5.6 bug-sweep regression guards
+    assert "for (i = 4; i <= 9; i++)" in post_c
+    assert "spv3_visr_mrt_end_frame" in d3d8_gl_c
+    assert "spv3_visr_mrt.scene_fb = 0;" in function(d3d8_gl_c, "framebuffers_forget")
+    assert '{ "off", "low", "mid", "high" }' in os_hs_c
+    vm_c = read("port/linux/game/spv3_viewmodels.c")
+    assert "cache_subengine_is_spv3()" in function(vm_c, "spv3_vm_is_spv3_context")
+
+    # SemVer 3.5.6 synchronized across all manifests
+    assert "3.5.6" in read("README.md")
+    assert "v3.5.6" in read("port/windows/halo.rc")
+    assert "3,5,6," in read("tools/windows_build.py")
+    assert '"3.5.6"' in read("port/android/app/build.gradle")

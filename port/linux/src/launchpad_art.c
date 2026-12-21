@@ -75,15 +75,12 @@ static struct
 	int has_bold;
 	int has_semi;
 	int has_display;
-	int has_spv3_light;
 	int has_spv3_qtype;
 	int spv3_qtype_attempted;
 	stbtt_fontinfo bold;
 	stbtt_fontinfo semi;
 	stbtt_fontinfo display;
-	stbtt_fontinfo spv3_light;
 	stbtt_fontinfo spv3_qtype;
-	unsigned char *spv3_light_buf;
 	unsigned char *spv3_qtype_buf;
 } lp_fonts;
 
@@ -93,8 +90,6 @@ struct lp_spv3_ui_cache
 	char cached_root[512];
 	struct lp_rgba_image back_f0;
 	struct lp_rgba_image back_f1;
-	struct lp_rgba_image list_f1;
-	struct lp_rgba_image quit_f0;
 	struct lp_rgba_image left_f0;
 	struct lp_rgba_image left_f1;
 	struct lp_rgba_image right_f0;
@@ -247,52 +242,6 @@ static void lp_ensure_fonts(void)
 		lp_fonts.display = lp_fonts.bold;
 		lp_fonts.has_display = 1;
 	}
-#ifdef _WIN32
-	if (!lp_fonts.has_spv3_light)
-	{
-		static char const * const light_names[3] = { "segoeuisl.ttf", "segoeuil.ttf", "segoeui.ttf" };
-		char const *windir = getenv("WINDIR");
-		char path[512];
-		int fi;
-
-		if (!windir || !windir[0])
-			windir = "C:\\Windows";
-		for (fi = 0; fi < 3 && !lp_fonts.has_spv3_light; fi++)
-		{
-			FILE *ff;
-			long sz;
-			unsigned char *buf;
-
-			snprintf(path, sizeof(path), "%s\\Fonts\\%s", windir, light_names[fi]);
-			ff = fopen(path, "rb");
-			if (!ff)
-				continue;
-			fseek(ff, 0, SEEK_END);
-			sz = ftell(ff);
-			fseek(ff, 0, SEEK_SET);
-			if (sz > 0 && sz <= 16L * 1024L * 1024L)
-			{
-				buf = malloc((size_t)sz);
-				if (buf && fread(buf, 1, (size_t)sz, ff) == (size_t)sz &&
-					stbtt_InitFont(&lp_fonts.spv3_light, buf, stbtt_GetFontOffsetForIndex(buf, 0)))
-				{
-					lp_fonts.spv3_light_buf = buf;
-					lp_fonts.has_spv3_light = 1;
-				}
-				else
-				{
-					free(buf);
-				}
-			}
-			fclose(ff);
-		}
-	}
-#endif
-	if (!lp_fonts.has_spv3_light && lp_fonts.has_semi)
-	{
-		lp_fonts.spv3_light = lp_fonts.semi;
-		lp_fonts.has_spv3_light = 1;
-	}
 }
 
 static const stbtt_fontinfo *lp_ensure_spv3_qtype_ttf(const char *data_root)
@@ -350,8 +299,6 @@ static const stbtt_fontinfo *lp_ensure_spv3_qtype_ttf(const char *data_root)
 		return &lp_fonts.spv3_qtype;
 	if (lp_fonts.has_display)
 		return &lp_fonts.display;
-	if (lp_fonts.has_spv3_light)
-		return &lp_fonts.spv3_light;
 	return lp_fonts.has_semi ? &lp_fonts.semi : (lp_fonts.has_bold ? &lp_fonts.bold : NULL);
 }
 
@@ -467,25 +414,7 @@ static void lp_draw_text_condensed(unsigned char *canvas, int cw, int ch,
 
 static float lp_measure_text(const stbtt_fontinfo *font, float px_h, float track, const char *text)
 {
-	float scale;
-	float w = 0.0f;
-	int prev = 0;
-
-	if (!font || !text || !*text)
-		return 0.0f;
-	scale = stbtt_ScaleForPixelHeight(font, px_h);
-	while (*text)
-	{
-		unsigned char c = (unsigned char)*text++;
-		int adv = 0, lsb = 0;
-
-		if (prev)
-			w += (float)stbtt_GetCodepointKernAdvance(font, prev, (int)c) * scale;
-		stbtt_GetCodepointHMetrics(font, (int)c, &adv, &lsb);
-		w += (float)adv * scale + track;
-		prev = (int)c;
-	}
-	return w > track ? w - track : w;
+	return lp_measure_text_xy(font, px_h, 1.0f, track, text);
 }
 
 static void lp_draw_text_shadow(unsigned char *canvas, int cw, int ch,
@@ -923,7 +852,7 @@ static unsigned char *lp_extract_cache_bitmap(const char *map_path, const char *
 		const char *name;
 		unsigned long no, doff, bc, boff, flags, w, h, fmt, po, ps;
 
-		if (eo + 32 > meta_sz)
+		if (meta_sz < 32 || eo > meta_sz - 32)
 			break;
 		if (memcmp(meta + eo, "mtib", 4) != 0)
 			continue;
@@ -933,7 +862,7 @@ static unsigned char *lp_extract_cache_bitmap(const char *map_path, const char *
 			continue;
 		no -= delta;
 		doff -= delta;
-		if (no >= meta_sz || doff + 0x68 > meta_sz)
+		if (no >= meta_sz || meta_sz < 0x68 || doff > meta_sz - 0x68)
 			continue;
 		if (!memchr(meta + no, '\0', meta_sz - no))
 			continue;
@@ -945,8 +874,9 @@ static unsigned char *lp_extract_cache_bitmap(const char *map_path, const char *
 		if (boff < delta)
 			break;
 		boff -= delta;
-		if (frame_index < 0 || (unsigned long)frame_index >= bc ||
-			boff + (unsigned long)(frame_index + 1) * 48 > meta_sz)
+		if (frame_index < 0 || boff > meta_sz ||
+			(unsigned long)frame_index >= bc ||
+			(unsigned long)frame_index >= (meta_sz - boff) / 48)
 			break;
 		boff += (unsigned long)frame_index * 48;
 		w = rd_u16(meta + boff + 4);
@@ -960,7 +890,7 @@ static unsigned char *lp_extract_cache_bitmap(const char *map_path, const char *
 			unsigned char *raw = malloc(ps);
 			if (raw)
 			{
-				if (fseek(f, (long)po, SEEK_SET) == 0 && fread(raw, 1, ps, f) == ps)
+				if (po <= 0x7FFFFFFFUL && fseek(f, (long)po, SEEK_SET) == 0 && fread(raw, 1, ps, f) == ps)
 				{
 					result = lp_decode_bitmap(raw, ps, w, h, (int)fmt, (flags & 8) != 0);
 					if (result)
@@ -1137,8 +1067,6 @@ void launchpad_art_clear_cached_sources(void)
 	lp_free_rgba_image(&lp_logo_cache[LP_CARD_SPV3]);
 	lp_free_rgba_image(&lp_spv3_ui.back_f0);
 	lp_free_rgba_image(&lp_spv3_ui.back_f1);
-	lp_free_rgba_image(&lp_spv3_ui.list_f1);
-	lp_free_rgba_image(&lp_spv3_ui.quit_f0);
 	lp_free_rgba_image(&lp_spv3_ui.left_f0);
 	lp_free_rgba_image(&lp_spv3_ui.left_f1);
 	lp_free_rgba_image(&lp_spv3_ui.right_f0);
@@ -1515,7 +1443,11 @@ static void lp_fill_round_rect(unsigned char *canvas, int cw, int ch,
 			if (x >= x0 + rad && x <= x1 - 1 - rad && y >= y0 && y < y1)
 				dist = (float)-((y - y0 < y1 - 1 - y) ? (y - y0) : (y1 - 1 - y));
 			if (y >= y0 + rad && y <= y1 - 1 - rad && x >= x0 && x < x1)
-				dist = (float)-((x - x0 < x1 - 1 - x) ? (x - x0) : (x1 - 1 - x));
+			{
+				float d2 = (float)-((x - x0 < x1 - 1 - x) ? (x - x0) : (x1 - 1 - x));
+				if (dist > 0.0f || d2 > dist)
+					dist = d2;
+			}
 			outer_cov = 0.5f - dist;
 			if (outer_cov < 0.0f) outer_cov = 0.0f;
 			if (outer_cov > 1.0f) outer_cov = 1.0f;
@@ -2077,7 +2009,7 @@ static unsigned char *lp_render_card_rgba(enum lp_card_id card, int focused, con
 		}
 		if (focused)
 		{
-			int cr = installed ? (card == LP_CARD_XBOX ? 132 : 132) : 255;
+			int cr = installed ? 132 : 255;
 			int cg = installed ? (card == LP_CARD_XBOX ? 245 : 224) : 96;
 			int cb = installed ? (card == LP_CARD_XBOX ? 160 : 255) : 104;
 			lp_draw_chevron_trio(canvas, LP_CARD_W, LP_CARD_H, 36, LP_CARD_H / 2, 1, cr, cg, cb);
@@ -2690,7 +2622,6 @@ static void lp_ensure_spv3_ui_cache(const char *data_root)
 		return;
 	lp_load_spv3_bitmap_slot(map_path, "ui\\shell\\uui_1_1\\back_button", 0, &lp_spv3_ui.back_f0);
 	lp_load_spv3_bitmap_slot(map_path, "ui\\shell\\uui_1_1\\back_button", 1, &lp_spv3_ui.back_f1);
-	lp_load_spv3_bitmap_slot(map_path, "ui\\shell\\uui_1_1\\listbmp", 1, &lp_spv3_ui.list_f1);
 	lp_load_spv3_bitmap_slot(map_path, "ui\\shell\\uui_1_1\\left", 0, &lp_spv3_ui.left_f0);
 	lp_load_spv3_bitmap_slot(map_path, "ui\\shell\\uui_1_1\\left", 1, &lp_spv3_ui.left_f1);
 	lp_load_spv3_bitmap_slot(map_path, "ui\\shell\\uui_1_1\\right", 0, &lp_spv3_ui.right_f0);
@@ -3233,7 +3164,6 @@ static unsigned char *lp_render_spv3_skull_preview_rgba(int skull_slot, const ch
 	unsigned char *canvas;
 	int x, y;
 
-	lp_ensure_spv3_ui_cache(data_root);
 	canvas = calloc((size_t)(w * h * 4), 1);
 	if (!canvas)
 		return NULL;
@@ -3306,7 +3236,6 @@ static unsigned char *lp_render_spv3_skull_row_rgba(int focused,
 {
 	const int w = 516, h = 38;
 	unsigned char *canvas = calloc((size_t)(w * h * 4), 1);
-	int x, y;
 
 	if (!canvas)
 		return NULL;
@@ -3859,7 +3788,7 @@ static int lp_load_spv3_qtype_font(const char *data_root)
 		const char *name;
 		unsigned long no, doff, ccnt, caddr, psz, paddr, k;
 
-		if (eo + 32 > meta_sz)
+		if (meta_sz < 32 || eo > meta_sz - 32)
 			break;
 		if (memcmp(meta + eo, "tnof", 4) != 0)
 			continue;
@@ -3869,7 +3798,7 @@ static int lp_load_spv3_qtype_font(const char *data_root)
 			continue;
 		no -= delta;
 		doff -= delta;
-		if (no >= meta_sz || doff + 0x9C > meta_sz)
+		if (no >= meta_sz || meta_sz < 0x9C || doff > meta_sz - 0x9C)
 			continue;
 		if (!memchr(meta + no, '\0', meta_sz - no))
 			continue;
@@ -3884,7 +3813,7 @@ static int lp_load_spv3_qtype_font(const char *data_root)
 			break;
 		caddr -= delta;
 		paddr -= delta;
-		if (caddr + ccnt * 20 > meta_sz || paddr + psz > meta_sz)
+		if (caddr > meta_sz || ccnt > (meta_sz - caddr) / 20 || paddr > meta_sz || psz > meta_sz - paddr)
 			break;
 		lp_qtype.pixels = malloc(psz);
 		if (!lp_qtype.pixels)
@@ -3932,7 +3861,8 @@ static void lp_draw_spv3_qtype_mask(unsigned char *mask, int w, int h, float tx,
 			continue;
 		}
 		if (g->bm_w > 0 && g->bm_h > 0 &&
-			g->px_off + (unsigned long)g->bm_w * (unsigned long)g->bm_h <= lp_qtype.pixels_size)
+			g->px_off <= lp_qtype.pixels_size &&
+			(unsigned long)g->bm_w * (unsigned long)g->bm_h <= lp_qtype.pixels_size - g->px_off)
 		{
 			float gx0 = pen_x + (float)g->ox * scale_x;
 			float gy0 = baseline_y - (float)g->oy * scale_y;
@@ -4078,41 +4008,7 @@ static unsigned char *lp_render_spv3_pause_button_rgba(const char *label, int fo
 
 			if (focused && tmp && blur)
 			{
-				int radius = 2;
-				for (y = 0; y < h; y++)
-				{
-					for (x = 0; x < w; x++)
-					{
-						int dx, sum = 0, cnt = 0;
-						for (dx = -radius; dx <= radius; dx++)
-						{
-							int sx = x + dx;
-							if (sx >= 0 && sx < w)
-							{
-								sum += (int)mask[y * w + sx];
-								cnt++;
-							}
-						}
-						tmp[y * w + x] = (unsigned char)(cnt > 0 ? sum / cnt : 0);
-					}
-				}
-				for (y = 0; y < h; y++)
-				{
-					for (x = 0; x < w; x++)
-					{
-						int dy, sum = 0, cnt = 0;
-						for (dy = -radius; dy <= radius; dy++)
-						{
-							int sy = y + dy;
-							if (sy >= 0 && sy < h)
-							{
-								sum += (int)tmp[sy * w + x];
-								cnt++;
-							}
-						}
-						blur[y * w + x] = (unsigned char)(cnt > 0 ? sum / cnt : 0);
-					}
-				}
+				lp_gaussian_blur_u8_sep(mask, blur, tmp, w, h, 2);
 				for (y = 0; y < h; y++)
 				{
 					for (x = 0; x < w; x++)
@@ -4326,36 +4222,6 @@ static void lp_render_3slice_pill(unsigned char *dst, unsigned long dw, unsigned
 	lp_fill_round_rect(dst, (int)dw, (int)dh, (int)bx0, (int)by0, (int)bx1 - 1, (int)by1 - 1,
 		(int)(bh / 2), focused ? 207 : 18, focused ? 211 : 30, focused ? 214 : 44,
 		focused ? 245 : 150, 215, 232, 244, 210, 2);
-}
-
-static void lp_render_2slice_listbar(unsigned char *dst, unsigned long dw, unsigned long dh,
-	unsigned long bx0, unsigned long by0, unsigned long bx1, unsigned long by1,
-	const struct lp_rgba_image *bar)
-{
-	unsigned long bw = bx1 - bx0;
-	unsigned long bh = by1 - by0;
-
-	if (bar && bar->pixels && bar->width >= 64 && bar->height >= 16)
-	{
-		float sw = (float)bar->width;
-		float sh = (float)bar->height;
-		float split_src = 18.0f;
-		unsigned long left_dst = (unsigned long)(11.0f * ((float)bh / sh) + 0.5f);
-
-		if (left_dst > bw / 3)
-			left_dst = bw / 3;
-		if (left_dst < 4)
-			left_dst = 4;
-		lp_blit_scaled_region(dst, dw, dh, bx0, by0, bx0 + left_dst, by1,
-			bar->pixels, bar->width, bar->height, 0.0f, 0.0f, split_src / sw, 1.0f);
-		lp_blit_scaled_region(dst, dw, dh, bx0 + left_dst, by0, bx1, by1,
-			bar->pixels, bar->width, bar->height, split_src / sw, 0.0f, 1.0f, 1.0f);
-		return;
-	}
-	lp_fill_round_rect(dst, (int)dw, (int)dh, (int)bx0, (int)by0, (int)bx1 - 1, (int)by1 - 1,
-		0, 96, 114, 130, 155, 0, 0, 0, 0, 0);
-	lp_fill_round_rect(dst, (int)dw, (int)dh, (int)bx0, (int)by0, (int)(bx0 + (bh / 4 < 4 ? 4 : bh / 4)),
-		(int)by1 - 1, 0, 255, 255, 255, 255, 0, 0, 0, 0, 0);
 }
 
 static const char *lp_spv3_header_title(const char *leaf, const char **out_eyebrow, char *buf, size_t cap)
@@ -4855,10 +4721,6 @@ unsigned char *launchpad_art_render_rgba(const char *spec, const char *data_root
 		return lp_render_spv3_pause_button_rgba("FRIENDLY FIRE OFF", 0, data_root, out_w, out_h);
 	if (!strcmp(spec, "spv3_pause_ff_off_1"))
 		return lp_render_spv3_pause_button_rgba("FRIENDLY FIRE OFF", 1, data_root, out_w, out_h);
-	if (!strcmp(spec, "spv3_pause_bar_0"))
-		return lp_render_spv3_pause_button_rgba(NULL, 0, data_root, out_w, out_h);
-	if (!strcmp(spec, "spv3_pause_bar_1"))
-		return lp_render_spv3_pause_button_rgba(NULL, 1, data_root, out_w, out_h);
 	if (!strcmp(spec, "spv3_vk_h_32"))
 		return lp_render_spv3_vkey_rgba(0, 32, 32, out_w, out_h);
 	if (!strcmp(spec, "spv3_vk_s_32"))

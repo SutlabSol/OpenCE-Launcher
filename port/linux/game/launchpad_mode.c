@@ -11,7 +11,6 @@ or running one of the three titles (Original Xbox, OpenCE, Halo SPV3).
 #include "networking/network_game_globals.h"
 #include "cache_subengine.h"
 #include "launchpad_mode.h"
-#include "spv3_coop.h"
 
 #include <string.h>
 

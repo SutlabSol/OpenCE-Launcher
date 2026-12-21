@@ -43,8 +43,6 @@ struct cache_subengine_ops
 };
 
 enum cache_subengine_kind cache_subengine_active(void);
-char const *cache_subengine_name(enum cache_subengine_kind kind);
-char const *cache_subengine_loaded_path(void);
 boolean cache_subengine_is_custom_edition_family(void);
 boolean cache_subengine_is_opensauce(void);
 boolean cache_subengine_is_spv3(void);

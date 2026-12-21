@@ -211,20 +211,15 @@ boolean yelo_level_name(char const *level_name)
 		(level_name[plen - 1] == '\\' || level_name[plen - 1] == '/');
 }
 
-short yelo_maps_count(void)
-{
-	yelo_maps_scan();
-	return yelo_menu_catalog.count;
-}
-
 short yelo_maps_type_count(boolean campaign)
 {
 	short index, count = 0;
+	boolean want_campaign = campaign != FALSE;
 
 	yelo_maps_scan();
 	for (index = 0; index < yelo_menu_catalog.count; index++)
 	{
-		if (yelo_menu_catalog.maps[index].campaign == campaign)
+		if ((yelo_menu_catalog.maps[index].campaign != FALSE) == want_campaign)
 			count++;
 	}
 	return count;
@@ -241,6 +236,8 @@ short yelo_maps_find(char const *level_name)
 		return NONE;
 	for (i = 0; level_name[i] && i + 1 < sizeof(normalized); i++)
 		normalized[i] = (level_name[i] == '/') ? '\\' : level_name[i];
+	if (level_name[i] != '\0')
+		return NONE;
 	normalized[i] = '\0';
 	for (index = 0; index < yelo_menu_catalog.count; index++)
 	{
@@ -335,7 +332,7 @@ void yelo_map_browser_open(struct yelo_map_browser *browser, boolean campaign)
 		{
 			char const *pkg;
 
-			if (yelo_menu_catalog.maps[index].campaign != campaign)
+			if ((yelo_menu_catalog.maps[index].campaign != FALSE) != (campaign != FALSE))
 				continue;
 			pkg = yelo_menu_catalog.maps[index].package;
 			if (browser->folder[0])

@@ -18,7 +18,6 @@ SPV3 Campaign Co-op & Firefight Co-op runtime support:
 
 boolean spv3_coop_is_spv3_map(char const *map_name);
 boolean spv3_coop_is_firefight_map(char const *map_name);
-long spv3_coop_firefight_lives(void);
 long spv3_coop_firefight_gametype_value(char const *gametype);
 short spv3_coop_firefight_effects_level(char const *mode, char const *skulls);
 
@@ -52,7 +51,6 @@ void spv3_coop_note_player_respawned(long player_index);
 boolean spv3_coop_handle_lost_map(void);
 boolean spv3_coop_suppress_dead_camera(void);
 boolean spv3_coop_fast_spawn(void);
-void spv3_coop_host_note_loadout_ui_opened(void);
 boolean spv3_coop_host_handle_scripted_ui_widget(char const *widget_name);
 boolean spv3_coop_client_handle_widget_script(char const *script_name);
 

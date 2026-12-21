@@ -81,31 +81,9 @@ boolean opensauce_path_is_spv3(char const *path)
 	if (!path)
 		return FALSE;
 	prefix_len = strlen(SPV3_MAP_DIRECTORY);
-	return os_cache_strnicmp(path, SPV3_MAP_DIRECTORY, prefix_len) == 0;
-}
-
-boolean opensauce_level_is_yelo(char const *level_name)
-{
-	size_t prefix_len;
-
-	if (!level_name)
-		return FALSE;
-	prefix_len = strlen(YELO_LEVEL_NAME_PREFIX);
-	return strlen(level_name) >= prefix_len &&
-		os_cache_strnicmp(level_name, YELO_LEVEL_NAME_PREFIX, prefix_len - 1) == 0 &&
-		(level_name[prefix_len - 1] == '\\' || level_name[prefix_len - 1] == '/');
-}
-
-boolean opensauce_level_is_spv3(char const *level_name)
-{
-	size_t prefix_len;
-
-	if (!level_name)
-		return FALSE;
-	prefix_len = strlen(SPV3_LEVEL_NAME_PREFIX);
-	return strlen(level_name) >= prefix_len &&
-		os_cache_strnicmp(level_name, SPV3_LEVEL_NAME_PREFIX, prefix_len - 1) == 0 &&
-		(level_name[prefix_len - 1] == '\\' || level_name[prefix_len - 1] == '/');
+	return strlen(path) >= prefix_len &&
+		os_cache_strnicmp(path, SPV3_MAP_DIRECTORY, prefix_len - 1) == 0 &&
+		(path[prefix_len - 1] == '\\' || path[prefix_len - 1] == '/');
 }
 
 unsigned long opensauce_cache_commit_bytes(

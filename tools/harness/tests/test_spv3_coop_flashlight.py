@@ -13,6 +13,7 @@ def _generated():
     os_hs = read("port/linux/game/opensauce_hs.c")
     coop = read("port/linux/game/spv3_coop.c")
     parts = [
+        function(os_hs, "opensauce_finite_real"),
         function(os_hs, "opensauce_hs_object_data_set_real_evaluate"),
         function(os_hs, "opensauce_hs_unit_data_get_real_evaluate"),
         function(os_hs, "opensauce_hs_unit_data_set_real_evaluate"),

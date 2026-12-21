@@ -23,8 +23,11 @@ typedef struct real_point3d {
 	real x, y, z;
 } real_point3d;
 
-typedef struct real_vector3d {
-	real i, j, k;
+typedef union real_vector3d {
+	real n[3];
+	struct {
+		real i, j, k;
+	};
 } real_vector3d;
 
 typedef struct real_matrix3x3 {
@@ -176,6 +179,7 @@ static boolean spv3_physics_mode_active(void) { return mock_physics_active; }
 static void spv3_ragdoll_sync_config(boolean *out_enabled) { if (out_enabled) *out_enabled = TRUE; }
 static long local_player_get_player_index(long lpi) { (void)lpi; return mock_local_player_index; }
 static struct player_datum *player_get(long pi) { (void)pi; return &mock_local_player; }
+static struct player_datum *player_try_and_get(long pi) { return (pi == mock_local_player_index && pi != NONE) ? &mock_local_player : NULL; }
 static short render_frustum_sphere_visible(long const *fr, real_point3d const *c, real r)
 {
 	(void)fr; (void)c; (void)r;
@@ -870,7 +874,7 @@ static int test_scenery_flush_and_airborne_nosleep(void)
 	spv3_prop_solve_step(&crate, SPV3_RAGDOLL_FIXED_DT, 3.20866f, slope45_collide, NULL);
 	spv3_prop_world_aabb(&crate, &com, &ext);
 	{
-		real_vector3d slope_n = { 0.70710678f, 0.0f, 0.70710678f };
+		real_vector3d slope_n = { { 0.70710678f, 0.0f, 0.70710678f } };
 		real signed_dist = slope_n.i * com.x + slope_n.k * com.z;
 		real expected_support = spv3_prop_support_distance(&crate, &slope_n);
 		if (signed_dist < expected_support - 0.005f)
@@ -1224,11 +1228,28 @@ static int test_freefall_antipop_antiworm(void)
 	return 0;
 }
 
+static boolean test_ctx_check_collide(
+	void *ctx,
+	long ignore_object_index,
+	real_point3d const *start,
+	real_vector3d const *delta,
+	real_point3d *hit_point,
+	real_vector3d *hit_normal)
+{
+	unsigned long *magic = (unsigned long *)ctx;
+	if (!magic || *magic != 0xC0FFEE42UL)
+		return FALSE;
+	return floor_collide(NULL, ignore_object_index, start, delta, hit_point, hit_normal);
+}
+
 static int test_nan_safety(void)
 {
 	real_vector3d v;
 	struct spv3_swaying_plant plant;
 	struct spv3_loose_prop prop;
+	struct spv3_ragdoll_body body;
+	real_point3d origin = { 0.0f, 0.0f, 0.0f };
+	unsigned long caller_ctx = 0xC0FFEE42UL;
 	volatile float zero_f = 0.0f;
 	real nan_val = zero_f / zero_f;
 	real inf_val = 1.0f / zero_f;
@@ -1260,16 +1281,46 @@ static int test_nan_safety(void)
 
 	memset(&prop, 0, sizeof(prop));
 	prop.active = TRUE;
-	prop.awake = TRUE;
+	prop.awake = FALSE;
 	prop.node_count = 1;
 	prop.mass_kg = 20.0f;
 	prop.rot.forward.i = 1.0f;
 	prop.rot.left.j = 1.0f;
 	prop.rot.up.k = 1.0f;
+	prop.pos.x = 1.0f;
+	spv3_prop_apply_blast(&prop, &origin, nan_val, 5.0f, 10.0f);
+	spv3_prop_apply_blast(&prop, &origin, 0.0f, 0.0f, 10.0f);
+	spv3_prop_apply_blast(&prop, &origin, 0.0f, nan_val, 10.0f);
+	spv3_prop_apply_blast(&prop, &origin, 5.0f, 5.0f, nan_val);
+	spv3_prop_apply_blast(&prop, &origin, 5.0f, 5.0f, -2.0f);
+	if (prop.awake || prop.vel.i != 0.0f || prop.vel.j != 0.0f || prop.vel.k != 0.0f) {
+		fprintf(stderr, "FAIL spv3_prop_apply_blast woke or mutated prop on NaN/non-positive args\n");
+		return 1;
+	}
+
+	prop.awake = TRUE;
 	prop.ang_vel.i = nan_val;
-	spv3_prop_solve_step(&prop, SPV3_RAGDOLL_FIXED_DT, 3.20866f, floor_collide, NULL);
+	spv3_prop_solve_step_ex(&prop, SPV3_RAGDOLL_FIXED_DT, 3.20866f, test_ctx_check_collide, &caller_ctx, test_ctx_check_collide);
+	if (caller_ctx != 0xC0FFEE42UL) {
+		fprintf(stderr, "FAIL spv3_prop_solve_step_ex mutated opaque caller collide_ctx\n");
+		return 1;
+	}
 	if (!spv3_rd_finite_float(prop.pos.x) || !spv3_rd_finite_float(prop.ang_vel.i)) {
 		fprintf(stderr, "FAIL spv3_prop_solve_step left non-finite state on NaN ang_vel\n");
+		return 1;
+	}
+
+	memset(&body, 0, sizeof(body));
+	body.active = TRUE;
+	body.node_count = 1;
+	body.parent[0] = NONE;
+	body.inv_mass[0] = 1.0f;
+	body.radius[0] = 0.2f;
+	body.pos[0].z = 1.0f;
+	body.prev_pos[0].z = 1.0f;
+	spv3_ragdoll_solve_body(&body, SPV3_RAGDOLL_FIXED_DT, 3.20866f, test_ctx_check_collide, &caller_ctx);
+	if (caller_ctx != 0xC0FFEE42UL) {
+		fprintf(stderr, "FAIL spv3_ragdoll_solve_body mutated opaque caller collide_ctx\n");
 		return 1;
 	}
 	return 0;
@@ -1518,7 +1569,7 @@ static int test_scenery_ground_contact_stability(void)
 
 	/* 3. Moderate ~40-deg hillside (hit_n.k = 0.64) counts as ground and supports resting. */
 	{
-		real_vector3d slope_n = { 0.768375f, 0.0f, 0.64f };
+		real_vector3d slope_n = { { 0.768375f, 0.0f, 0.64f } };
 		uplink.awake = TRUE;
 		uplink.grounded = FALSE;
 		uplink.pos.x = 0.0f; uplink.pos.y = 0.0f; uplink.pos.z = 0.4f;

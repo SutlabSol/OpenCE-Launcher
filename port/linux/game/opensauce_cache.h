@@ -21,8 +21,6 @@ struct cache_file_identity;
 
 boolean opensauce_path_is_yelo(char const *path);
 boolean opensauce_path_is_spv3(char const *path);
-boolean opensauce_level_is_yelo(char const *level_name);
-boolean opensauce_level_is_spv3(char const *level_name);
 
 /* Tag cache memory commitment sizing (64 MiB for OpenSauce/.yelo vs 23 MiB for stock CE). */
 unsigned long opensauce_cache_commit_bytes(

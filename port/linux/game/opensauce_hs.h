@@ -102,13 +102,6 @@ void opensauce_reset_spv3_session_globals(
 void opensauce_hs_tick(
 	void);
 
-void opensauce_hs_get_local_postprocess(
-	real *visr,
-	real *visr_flare,
-	real *thermal,
-	real *reflex,
-	real *sprint);
-
 void opensauce_hs_sync_spv3_config(
 	void);
 

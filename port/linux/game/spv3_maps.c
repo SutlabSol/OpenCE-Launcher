@@ -315,7 +315,6 @@ static void add_entry(
 {
 	short idx;
 	struct spv3_map_entry *e;
-	short base = base_for_list(kind);
 	char candidate[128];
 
 	if (spv3_maps.counts[kind] >= SPV3_MAX_ENTRIES)
@@ -353,7 +352,6 @@ static void add_entry(
 	}
 	e->display_name[NUMBEROF(e->display_name) - 1] = 0;
 	e->description[NUMBEROF(e->description) - 1] = 0;
-	e->display_index = (short)(base + idx);
 }
 
 static int compare_map_entry(const void *a, const void *b)
@@ -366,14 +364,13 @@ static int compare_map_entry(const void *a, const void *b)
 	return _stricmp(ea->level_name, eb->level_name);
 }
 
-static void spv3_enum_cb(const char *filename, void *context)
+static void spv3_enum_cb(const char *filename)
 {
 	size_t len;
 	char stem[96];
 	char level[128];
 	const struct spv3_map_metadata *meta;
 
-	(void)context;
 	if (!filename)
 		return;
 	if (!_stricmp(filename, "ui.yelo") || !_stricmp(filename, "ui.map") ||
@@ -428,7 +425,7 @@ void spv3_maps_scan(void)
 				continue;
 			memcpy(name, data.cFileName, sizeof(data.cFileName));
 			name[sizeof(data.cFileName)] = 0;
-			spv3_enum_cb(name, NULL);
+			spv3_enum_cb(name);
 		} while (FindNextFileA(find, &data));
 		CloseHandle(find);
 	}
@@ -528,19 +525,39 @@ static wchar_t const * const spv3_campaign_group_titles[_spv3_camp_group_count] 
 
 static char const *spv3_level_stem(char const *level_name)
 {
+	char const *bslash;
+	char const *fslash;
 	char const *slash;
 
 	if (!level_name)
 		return "";
-	slash = strrchr(level_name, '\\');
+	bslash = strrchr(level_name, '\\');
+	fslash = strrchr(level_name, '/');
+	slash = (bslash && fslash) ? (bslash > fslash ? bslash : fslash) : (bslash ? bslash : fslash);
 	return slash ? slash + 1 : level_name;
+}
+
+static boolean spv3_contains_ci(char const *haystack, char const *needle)
+{
+	size_t nlen;
+	size_t i;
+
+	if (!haystack || !needle || !needle[0])
+		return FALSE;
+	nlen = strlen(needle);
+	for (i = 0; haystack[i]; i++)
+	{
+		if (_strnicmp(haystack + i, needle, nlen) == 0)
+			return TRUE;
+	}
+	return FALSE;
 }
 
 enum spv3_campaign_group spv3_maps_campaign_group_for_level(char const *level_name)
 {
 	char const *stem = spv3_level_stem(level_name);
 
-	if (_strnicmp(stem, "spv3_lumoria", 12) == 0 || strstr(stem, "lumoria") != NULL)
+	if (_strnicmp(stem, "spv3_lumoria", 12) == 0 || spv3_contains_ci(stem, "lumoria"))
 		return _spv3_camp_lumoria;
 	if (_strnicmp(stem, "spv3c", 5) == 0 || _strnicmp(stem, "spv3d", 5) == 0)
 		return _spv3_camp_outbreak;
@@ -707,11 +724,19 @@ short spv3_maps_find_display_index(char const *level_name)
 		return NONE;
 	if (!spv3_maps.scanned)
 		spv3_maps_scan();
+	char normalized[CUSTOM_EDITION_MAXIMUM_LEVEL_NAME_LENGTH + 1];
+	size_t idx;
+
+	for (idx = 0; level_name[idx] && idx + 1 < sizeof(normalized); idx++)
+		normalized[idx] = (level_name[idx] == '/') ? '\\' : level_name[idx];
+	if (level_name[idx] != '\0')
+		return NONE;
+	normalized[idx] = '\0';
 	for (k = 0; k < _spv3_list_count; k++)
 	{
 		for (i = 0; i < spv3_maps.counts[k]; i++)
 		{
-			if (!_stricmp(spv3_maps.entries[k][i].level_name, level_name))
+			if (!_stricmp(spv3_maps.entries[k][i].level_name, normalized))
 				return spv3_maps.entries[k][i].display_index;
 		}
 	}
@@ -761,38 +786,24 @@ wchar_t *spv3_maps_description(short display_index)
 	return e ? e->description : NULL;
 }
 
-boolean spv3_maps_is_campaign_display_index(short display_index)
-{
-	if (display_index >= SPV3_DIFFICULTY_DISPLAY_BASE &&
-		display_index < SPV3_DIFFICULTY_DISPLAY_BASE + SPV3_DIFFICULTY_COUNT)
-	{
-		return FALSE;
-	}
-	if (display_index >= SPV3_FIREFIGHT_ARENA_DISPLAY_BASE &&
-		display_index < SPV3_FIREFIGHT_ARENA_DISPLAY_BASE + SPV3_FIREFIGHT_ARENA_COUNT)
-	{
-		return FALSE;
-	}
-	if (display_index >= SPV3_CAMPAIGN_DISPLAY_BASE &&
-		display_index < SPV3_CAMPAIGN_DISPLAY_BASE + SPV3_MAPS_PER_LIST)
-		return TRUE;
-	if (display_index >= SPV3_FIREFIGHT_DISPLAY_BASE &&
-		display_index < SPV3_FIREFIGHT_DISPLAY_BASE + SPV3_MAPS_PER_LIST)
-		return TRUE;
-	return FALSE;
-}
-
 boolean spv3_maps_is_firefight_level(char const *level_name)
 {
+	char normalized[CUSTOM_EDITION_MAXIMUM_LEVEL_NAME_LENGTH + 1];
+	size_t idx;
 	short i;
 
 	if (!level_name || !level_name[0] || spv3_maps.scanning)
 		return FALSE;
+	for (idx = 0; level_name[idx] && idx + 1 < sizeof(normalized); idx++)
+		normalized[idx] = (level_name[idx] == '/') ? '\\' : level_name[idx];
+	if (level_name[idx] != '\0')
+		return FALSE;
+	normalized[idx] = '\0';
 	if (!spv3_maps.scanned)
 		spv3_maps_scan();
 	for (i = 0; i < spv3_maps.counts[_spv3_list_firefight]; i++)
 	{
-		if (!_stricmp(spv3_maps.entries[_spv3_list_firefight][i].level_name, level_name))
+		if (!_stricmp(spv3_maps.entries[_spv3_list_firefight][i].level_name, normalized))
 			return TRUE;
 	}
 	return FALSE;
@@ -800,13 +811,6 @@ boolean spv3_maps_is_firefight_level(char const *level_name)
 
 short spv3_maps_preview_frame(short display_index)
 {
-	struct spv3_map_entry *e = entry_for_display_index(display_index);
-	static char const * const spv3_stems[18] = {
-		"spv3a05", "spv3a10", "spv3a30", "spv3a50", "spv3b30", "spv3b30_evolved", "spv3b40",
-		"spv3c10", "spv3c20", "spv3c40", "spv3d20", "spv3d25", "spv3d30", "spv3d30_evolved", "spv3d40",
-		"spv3_lumoria_a", "spv3_lumoria_b", "spv3_lumoria_cd"
-	};
-
 	if (display_index >= SPV3_DIFFICULTY_DISPLAY_BASE &&
 		display_index < SPV3_DIFFICULTY_DISPLAY_BASE + SPV3_DIFFICULTY_COUNT)
 	{
@@ -821,15 +825,16 @@ short spv3_maps_preview_frame(short display_index)
 	if (display_index >= SPV3_CAMPAIGN_DISPLAY_BASE &&
 		display_index < SPV3_FIREFIGHT_DISPLAY_BASE + SPV3_MAPS_PER_LIST)
 	{
+		struct spv3_map_entry *e = entry_for_display_index(display_index);
 		if (e)
 		{
 			char const *stem = spv3_level_stem(e->level_name);
 			short i;
 			short arena;
 
-			for (i = 0; i < 18; i++)
+			for (i = 0; i < (short)NUMBEROF(spv3_campaign_meta); i++)
 			{
-				if (!_stricmp(stem, spv3_stems[i]))
+				if (!_stricmp(stem, spv3_campaign_meta[i].stem))
 					return i;
 			}
 			arena = spv3_maps_firefight_arena_for_level(e->level_name);

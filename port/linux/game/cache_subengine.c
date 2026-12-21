@@ -189,18 +189,6 @@ enum cache_subengine_kind cache_subengine_active(void)
 	return g_cache_subengine.active;
 }
 
-char const *cache_subengine_name(enum cache_subengine_kind kind)
-{
-	if (kind < _cache_subengine_none || kind >= NUMBER_OF_CACHE_SUBENGINES)
-		return "unknown";
-	return cache_subengine_table[kind].name;
-}
-
-char const *cache_subengine_loaded_path(void)
-{
-	return g_cache_subengine.loaded_path;
-}
-
 boolean cache_subengine_is_custom_edition_family(void)
 {
 	return g_cache_subengine.active == _cache_subengine_custom_edition ||

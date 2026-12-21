@@ -28,7 +28,6 @@ body weight scaling for SPV3.4 (strictly isolated to SPV3 mode).
 
 #include "cache_subengine.h"
 #include "launchpad_mode.h"
-#include "opensauce_hs.h"
 #include "spv3_ragdolls.h"
 
 #include <ctype.h>
@@ -49,12 +48,7 @@ enum
 /* 1 Halo world unit ~= 3.048 m; global_gravity = 0.0035651792 wu/tick^2 @ 30 Hz = 3.2087 wu/s^2. */
 #define SPV3_RAGDOLL_GRAVITY_WU 3.20866f
 #define SPV3_RAGDOLL_DEFAULT_LOOSENESS 1.6f
-#define SPV3_RAGDOLL_BODY_FRICTION 0.8f
 #define SPV3_RAGDOLL_MAX_MOVING_SECONDS 6.0f
-#define SPV3_RAGDOLL_DEATH_ANIM_PORTION 0.7f
-#define SPV3_RAGDOLL_DEATH_ANIM_MAX_SECONDS 4.0f
-#define SPV3_RAGDOLL_AIRBORNE_FALL_SPEED 0.03f
-#define SPV3_SCENERY_MAX_SIZE 2.0f
 #define SPV3_SCENERY_EXPLOSION_PUSH 3.2f
 #define SPV3_PLANT_SWAY_STRENGTH 1.0f
 #define SPV3_PLANT_MAX_TILT_DEG 10.0f
@@ -952,12 +946,13 @@ void spv3_ragdoll_rebuild_matrices(
 	}
 }
 
-void spv3_ragdoll_solve_body(
+static void spv3_ragdoll_solve_body_internal(
 	struct spv3_ragdoll_body *body,
 	real dt,
 	real gravity_wu_per_sec2,
 	spv3_ragdoll_collide_fn collide_fn,
-	void *collide_ctx)
+	void *collide_ctx,
+	real *impact_speed_out)
 {
 	real_point3d old_pos[SPV3_RAGDOLL_MAX_NODES];
 	real_vector3d pre_vel[SPV3_RAGDOLL_MAX_NODES];
@@ -1091,9 +1086,14 @@ void spv3_ragdoll_solve_body(
 					{
 						real extend = (dlen + r) / dlen;
 						real true_spd = dlen / dt;
-						void *knock_ctx = (iter == 0 && true_spd >= 0.35f) ? collide_ctx : NULL;
-						if (knock_ctx)
-							*(real *)knock_ctx = true_spd;
+						void *knock_ctx = collide_ctx;
+						if (impact_speed_out)
+						{
+							if (iter == 0 && true_spd >= 0.35f)
+								*impact_speed_out = true_spd;
+							else
+								knock_ctx = NULL;
+						}
 						swept.i *= extend; swept.j *= extend; swept.k *= extend;
 						if (collide_fn(knock_ctx, body->object_index, &old_pos[i], &swept, &hit_pt, &hit_n))
 						{
@@ -1132,7 +1132,7 @@ void spv3_ragdoll_solve_body(
 					down.j = 0.0f;
 					down.k = -(0.10f + r * 1.35f);
 					above.z += 0.08f;
-					if (collide_fn(NULL, body->object_index, &above, &down, &hit_pt, &hit_n) &&
+					if (collide_fn(impact_speed_out ? NULL : collide_ctx, body->object_index, &above, &down, &hit_pt, &hit_n) &&
 						hit_n.k > 0.35f)
 					{
 						real min_z = hit_pt.z + r;
@@ -1271,7 +1271,7 @@ void spv3_ragdoll_solve_body(
 		}
 	}
 
-	move_cap = (grounded_nodes > 0 || gravity_wu_per_sec2 <= 0.01f) ? 6.0f : 20.0f;
+	move_cap = (grounded_nodes > 0 || gravity_wu_per_sec2 <= 0.01f) ? SPV3_RAGDOLL_MAX_MOVING_SECONDS : 20.0f;
 	if (body->moving_sec >= move_cap)
 	{
 		body->sleeping = TRUE;
@@ -1293,6 +1293,16 @@ void spv3_ragdoll_solve_body(
 	}
 
 	spv3_ragdoll_rebuild_matrices(body);
+}
+
+void spv3_ragdoll_solve_body(
+	struct spv3_ragdoll_body *body,
+	real dt,
+	real gravity_wu_per_sec2,
+	spv3_ragdoll_collide_fn collide_fn,
+	void *collide_ctx)
+{
+	spv3_ragdoll_solve_body_internal(body, dt, gravity_wu_per_sec2, collide_fn, collide_ctx, NULL);
 }
 
 static void spv3_rd_rot_from_axis_angle(
@@ -1379,8 +1389,9 @@ void spv3_plant_apply_blast(
 {
 	real dx, dy, dz, dist, hdist, reach, falloff, push;
 
-	if (!plant || !plant->active || !origin || !spv3_rd_finite_float(cutoff_radius) ||
-		!spv3_rd_finite_float(strength) || !(cutoff_radius > 0.01f) ||
+	if (!plant || !plant->active || !origin ||
+		!spv3_rd_finite_float(falloff_radius) || !spv3_rd_finite_float(cutoff_radius) ||
+		!spv3_rd_finite_float(strength) || !(strength > 0.0f) || !(cutoff_radius > 0.01f) ||
 		!spv3_rd_finite_float(origin->x) || !spv3_rd_finite_float(origin->y) || !spv3_rd_finite_float(origin->z))
 		return;
 	dx = plant->bounds_center.x - origin->x;
@@ -1640,7 +1651,8 @@ void spv3_prop_apply_blast(
 	real_vector3d dir;
 	real falloff, mass, mass_factor, dv;
 
-	if (!prop || !prop->active || !origin)
+	if (!prop || !prop->active || !origin ||
+		!spv3_rd_finite_float(strength) || !(strength > 0.0f))
 		return;
 	spv3_prop_world_aabb(prop, &com, NULL);
 	falloff = spv3_explosion_falloff(&com, origin, prop->radius, falloff_radius, cutoff_radius, &dir, NULL);
@@ -1706,13 +1718,14 @@ static void spv3_prop_align_nearest_face(
 	spv3_rd_orthonormalize(&prop->rot);
 }
 
-void spv3_prop_solve_step_ex(
+static void spv3_prop_solve_step_internal(
 	struct spv3_loose_prop *prop,
 	real dt,
 	real gravity_wu_per_sec2,
 	spv3_ragdoll_collide_fn collide_fn,
 	void *collide_ctx,
-	spv3_ragdoll_collide_fn ground_fn)
+	spv3_ragdoll_collide_fn ground_fn,
+	real *impact_speed_out)
 {
 	real_vector3d delta;
 	real_vector3d lc_vec;
@@ -1762,8 +1775,8 @@ void spv3_prop_solve_step_ex(
 		move_support = spv3_prop_support_distance(prop, &travel_dir);
 		extend = (dlen + move_support) / dlen;
 		swept.i *= extend; swept.j *= extend; swept.k *= extend;
-		if (collide_ctx)
-			*(real *)collide_ctx = dlen / dt;
+		if (impact_speed_out)
+			*impact_speed_out = dlen / dt;
 		if (collide_fn(collide_ctx, prop->object_index, &com, &swept, &hit_pt, &hit_n))
 		{
 			real hit_support = spv3_prop_support_distance(prop, &hit_n);
@@ -1832,7 +1845,7 @@ void spv3_prop_solve_step_ex(
 	/* Only static floor probes (never swept dynamic impacts) may latch grounded. */
 	if (floor_fn)
 	{
-		real_vector3d world_up = { 0.0f, 0.0f, 1.0f };
+		real_vector3d world_up = { { 0.0f, 0.0f, 1.0f } };
 		real down_support = spv3_prop_support_distance(prop, &world_up);
 		real_point3d above = com;
 		real_vector3d down;
@@ -1840,7 +1853,7 @@ void spv3_prop_solve_step_ex(
 		down.i = 0.0f; down.j = 0.0f;
 		down.k = -(0.05f + down_support * 1.6f + 0.08f);
 		above.z += 0.05f;
-		if (floor_fn(NULL, prop->object_index, &above, &down, &hit_pt, &hit_n) &&
+		if (floor_fn(impact_speed_out ? NULL : collide_ctx, prop->object_index, &above, &down, &hit_pt, &hit_n) &&
 			hit_n.k > 0.45f)
 		{
 			real inv_nk = MIN(1.0f / hit_n.k, 2.25f);
@@ -1917,6 +1930,7 @@ void spv3_prop_solve_step_ex(
 
 	prop->moving_sec += dt;
 	spd = spv3_rd_vec_len(&prop->vel);
+	ang_spd = spv3_rd_vec_len(&prop->ang_vel);
 	if (prop->moving_sec >= SPV3_RAGDOLL_MAX_MOVING_SECONDS)
 	{
 		prop->vel.i = prop->vel.j = prop->vel.k = 0.0f;
@@ -1939,6 +1953,17 @@ void spv3_prop_solve_step_ex(
 	}
 }
 
+void spv3_prop_solve_step_ex(
+	struct spv3_loose_prop *prop,
+	real dt,
+	real gravity_wu_per_sec2,
+	spv3_ragdoll_collide_fn collide_fn,
+	void *collide_ctx,
+	spv3_ragdoll_collide_fn ground_fn)
+{
+	spv3_prop_solve_step_internal(prop, dt, gravity_wu_per_sec2, collide_fn, collide_ctx, ground_fn, NULL);
+}
+
 void spv3_prop_solve_step(
 	struct spv3_loose_prop *prop,
 	real dt,
@@ -1953,7 +1978,7 @@ static boolean spv3_prop_check_static_ground(
 	struct spv3_loose_prop const *prop,
 	spv3_ragdoll_collide_fn ground_fn)
 {
-	real_vector3d world_up = { 0.0f, 0.0f, 1.0f };
+	real_vector3d world_up = { { 0.0f, 0.0f, 1.0f } };
 	real_vector3d lc_vec;
 	real_vector3d com_off;
 	real_point3d com;
@@ -2001,18 +2026,21 @@ static void spv3_ragdoll_sync_config(
 
 	if (!initialized || last_changes != cur_changes)
 	{
+		static char const *const bw_keys[SPV3_RAGDOLL_FACTION_COUNT] = {
+			"spv3.bw_flood", "spv3.bw_marines", "spv3.bw_crewmen",
+			"spv3.bw_elites", "spv3.bw_brutes", "spv3.bw_jackals",
+			"spv3.bw_grunts", "spv3.bw_hunters", "spv3.bw_other"
+		};
+		int fi;
+
 		cached_enabled = config_boolean("spv3.ragdolls") != 0;
 		spv3_world_physics_enabled = config_boolean("spv3.world_physics") != 0;
 		spv3_ragdoll_death_anim_enabled = config_boolean("spv3.ragdoll_death_anim") != 0;
-		spv3_ragdoll_cached_weights[SPV3_RAGDOLL_FACTION_FLOOD]   = PIN((int)config_integer("spv3.bw_flood"),   10, 200);
-		spv3_ragdoll_cached_weights[SPV3_RAGDOLL_FACTION_MARINES] = PIN((int)config_integer("spv3.bw_marines"), 10, 200);
-		spv3_ragdoll_cached_weights[SPV3_RAGDOLL_FACTION_CREWMEN] = PIN((int)config_integer("spv3.bw_crewmen"), 10, 200);
-		spv3_ragdoll_cached_weights[SPV3_RAGDOLL_FACTION_ELITES]  = PIN((int)config_integer("spv3.bw_elites"),  10, 200);
-		spv3_ragdoll_cached_weights[SPV3_RAGDOLL_FACTION_BRUTES]  = PIN((int)config_integer("spv3.bw_brutes"),  10, 200);
-		spv3_ragdoll_cached_weights[SPV3_RAGDOLL_FACTION_JACKALS] = PIN((int)config_integer("spv3.bw_jackals"), 10, 200);
-		spv3_ragdoll_cached_weights[SPV3_RAGDOLL_FACTION_GRUNTS]  = PIN((int)config_integer("spv3.bw_grunts"),  10, 200);
-		spv3_ragdoll_cached_weights[SPV3_RAGDOLL_FACTION_HUNTERS] = PIN((int)config_integer("spv3.bw_hunters"), 10, 200);
-		spv3_ragdoll_cached_weights[SPV3_RAGDOLL_FACTION_OTHER]   = PIN((int)config_integer("spv3.bw_other"),   10, 200);
+		for (fi = 0; fi < SPV3_RAGDOLL_FACTION_COUNT; fi++)
+		{
+			int val = (int)config_integer(bw_keys[fi]);
+			spv3_ragdoll_cached_weights[fi] = PIN(val, 10, 200);
+		}
 		last_changes = cur_changes;
 		initialized = TRUE;
 	}
@@ -2129,9 +2157,21 @@ void spv3_ragdoll_object_deleted(long object_index)
 	struct spv3_ragdoll_body *b = spv3_ragdoll_find_slot(object_index);
 	struct spv3_loose_prop *p = spv3_loose_prop_find_slot(object_index);
 	struct spv3_swaying_plant *pl = spv3_plant_find_slot(object_index);
+	short i;
+
 	if (b) b->active = FALSE;
 	if (p) p->active = FALSE;
 	if (pl) pl->active = FALSE;
+	for (i = 0; i < SPV3_RAGDOLL_IMPULSE_RING; i++)
+	{
+		if (spv3_ragdoll_impulses[i].object_index == object_index)
+			spv3_ragdoll_impulses[i].object_index = NONE;
+	}
+	for (i = 0; i < SPV3_RAGDOLL_MAX_ACTIVE; i++)
+	{
+		if (spv3_ragdoll_evicted[i] == object_index)
+			spv3_ragdoll_evicted[i] = NONE;
+	}
 }
 
 static void spv3_ragdoll_enforce_moving_cap(void)
@@ -2687,8 +2727,8 @@ static void spv3_prop_compute_local_bounds(
 {
 	real sc = (obj->object.scale > 0.01f && obj->object.scale < 100.0f) ? obj->object.scale : 1.0f;
 	boolean found_verts = FALSE;
-	real_point3d lmin = { 0.0f, 0.0f, 0.0f };
-	real_point3d lmax = { 0.0f, 0.0f, 0.0f };
+	real_point3d lmin = { { 0.0f, 0.0f, 0.0f } };
+	real_point3d lmax = { { 0.0f, 0.0f, 0.0f } };
 
 	if (!is_item && odef->object.collision_model.index != NONE)
 	{
@@ -2863,7 +2903,10 @@ static boolean spv3_prop_candidate_world_aabb(
 	if (obj->object.node_matrices.offset <= 0 ||
 		obj->object.node_matrices.size < (short)(model->nodes.count * (long)sizeof(real_matrix4x3)))
 		return FALSE;
-	live_mats = (real_matrix4x3 const *)object_header_block_get(object_index, &obj->object.node_matrices);
+	{
+		struct object_header_block_reference mats_ref = obj->object.node_matrices;
+		live_mats = (real_matrix4x3 const *)object_header_block_get(object_index, &mats_ref);
+	}
 	if (!live_mats)
 		return FALSE;
 	memset(&tmp, 0, sizeof(tmp));
@@ -3310,10 +3353,14 @@ static boolean spv3_prop_commit_scenery_transform(
 		obj = object_try_and_get_and_verify_type(prop->object_index, _object_mask_scenery);
 		if (!obj || TEST_FLAG(obj->object.flags, _object_outside_of_map_bit))
 		{
+			if (!obj)
+			{
+				prop->active = FALSE;
+				return FALSE;
+			}
 			prop->pos = prop->init_pos;
 			prop->rot = prop->init_rot;
-			if (obj)
-				object_set_position(prop->object_index, &prop->pos, &prop->rot.forward, &prop->rot.up);
+			object_set_position(prop->object_index, &prop->pos, &prop->rot.forward, &prop->rot.up);
 			prop->vel.i = prop->vel.j = prop->vel.k = 0.0f;
 			prop->ang_vel.i = prop->ang_vel.j = prop->ang_vel.k = 0.0f;
 			prop->outside_rollback_count = 0;
@@ -3585,12 +3632,12 @@ void spv3_ragdoll_scenery_tick(void)
 		prev_rot = prop->rot;
 		spv3_prop_world_aabb(prop, &prev_com, &prev_ext);
 
-		spv3_prop_solve_step_ex(prop, SPV3_RAGDOLL_FIXED_DT, grav_wu,
-			spv3_prop_engine_collide, &prop_spd, spv3_prop_ground_collide);
+		spv3_prop_solve_step_internal(prop, SPV3_RAGDOLL_FIXED_DT, grav_wu,
+			spv3_prop_engine_collide, &prop_spd, spv3_prop_ground_collide, &prop_spd);
 		if (prop->active && prop->awake)
 		{
-			spv3_prop_solve_step_ex(prop, SPV3_RAGDOLL_FIXED_DT, grav_wu,
-				spv3_prop_engine_collide, &prop_spd, spv3_prop_ground_collide);
+			spv3_prop_solve_step_internal(prop, SPV3_RAGDOLL_FIXED_DT, grav_wu,
+				spv3_prop_engine_collide, &prop_spd, spv3_prop_ground_collide, &prop_spd);
 		}
 		if (!prop->active)
 			continue;
@@ -3758,8 +3805,8 @@ void spv3_ragdoll_step(real game_time_sec)
 				struct spv3_ragdoll_body *b = &spv3_ragdoll_pool[i];
 				if (b->active)
 				{
-					spv3_ragdoll_solve_body(b, SPV3_RAGDOLL_FIXED_DT, grav_wu,
-						spv3_ragdoll_engine_collide, &knock_speed);
+					spv3_ragdoll_solve_body_internal(b, SPV3_RAGDOLL_FIXED_DT, grav_wu,
+						spv3_ragdoll_engine_collide, &knock_speed, &knock_speed);
 				}
 			}
 		}
@@ -3885,7 +3932,11 @@ short spv3_ragdoll_include_rendered_objects(
 
 	local_player_idx = local_player_get_player_index(render.local_player_index);
 	if (local_player_idx != NONE)
-		local_dead_unit = player_get(local_player_idx)->dead_unit_index;
+	{
+		struct player_datum const *lp = player_try_and_get(local_player_idx);
+		if (lp)
+			local_dead_unit = lp->dead_unit_index;
+	}
 
 	for (i = 0; i < SPV3_RAGDOLL_MAX_ACTIVE && current_count < maximum_count; i++)
 	{

@@ -1974,6 +1974,29 @@ static void spv3_textures_fit(GLenum format, unsigned long width, unsigned long 
 		post.spv3_half_b = texture_new(half_fmt, hw, hh, GL_RGBA, NULL);
 		post.spv3_half_a_fbo = framebuffer_new(post.spv3_half_a);
 		post.spv3_half_b_fbo = framebuffer_new(post.spv3_half_b);
+		glBindFramebuffer(GL_FRAMEBUFFER, post.spv3_half_a_fbo);
+		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+		{
+			glDeleteFramebuffers(1, &post.spv3_half_a_fbo);
+			glDeleteFramebuffers(1, &post.spv3_half_b_fbo);
+			glDeleteTextures(1, &post.spv3_half_a);
+			glDeleteTextures(1, &post.spv3_half_b);
+			post.spv3_half_a_fbo = post.spv3_half_b_fbo = 0;
+			post.spv3_half_a = post.spv3_half_b = 0;
+		}
+		else
+		{
+			glBindFramebuffer(GL_FRAMEBUFFER, post.spv3_half_b_fbo);
+			if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+			{
+				glDeleteFramebuffers(1, &post.spv3_half_a_fbo);
+				glDeleteFramebuffers(1, &post.spv3_half_b_fbo);
+				glDeleteTextures(1, &post.spv3_half_a);
+				glDeleteTextures(1, &post.spv3_half_b);
+				post.spv3_half_a_fbo = post.spv3_half_b_fbo = 0;
+				post.spv3_half_a = post.spv3_half_b = 0;
+			}
+		}
 	}
 	if (need_ao && !post.spv3_ao_a)
 	{
@@ -1981,16 +2004,55 @@ static void spv3_textures_fit(GLenum format, unsigned long width, unsigned long 
 		post.spv3_ao_b = texture_new(GL_RGBA8, hw, hh, GL_RGBA, NULL);
 		post.spv3_ao_a_fbo = framebuffer_new(post.spv3_ao_a);
 		post.spv3_ao_b_fbo = framebuffer_new(post.spv3_ao_b);
+		glBindFramebuffer(GL_FRAMEBUFFER, post.spv3_ao_a_fbo);
+		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+		{
+			glDeleteFramebuffers(1, &post.spv3_ao_a_fbo);
+			glDeleteFramebuffers(1, &post.spv3_ao_b_fbo);
+			glDeleteTextures(1, &post.spv3_ao_a);
+			glDeleteTextures(1, &post.spv3_ao_b);
+			post.spv3_ao_a_fbo = post.spv3_ao_b_fbo = 0;
+			post.spv3_ao_a = post.spv3_ao_b = 0;
+		}
+		else
+		{
+			glBindFramebuffer(GL_FRAMEBUFFER, post.spv3_ao_b_fbo);
+			if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+			{
+				glDeleteFramebuffers(1, &post.spv3_ao_a_fbo);
+				glDeleteFramebuffers(1, &post.spv3_ao_b_fbo);
+				glDeleteTextures(1, &post.spv3_ao_a);
+				glDeleteTextures(1, &post.spv3_ao_b);
+				post.spv3_ao_a_fbo = post.spv3_ao_b_fbo = 0;
+				post.spv3_ao_a = post.spv3_ao_b = 0;
+			}
+		}
 	}
 	if (need_vol && !post.spv3_vol)
 	{
 		post.spv3_vol = texture_new(half_fmt, hw, hh, GL_RGBA, NULL);
 		post.spv3_vol_fbo = framebuffer_new(post.spv3_vol);
+		glBindFramebuffer(GL_FRAMEBUFFER, post.spv3_vol_fbo);
+		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+		{
+			glDeleteFramebuffers(1, &post.spv3_vol_fbo);
+			glDeleteTextures(1, &post.spv3_vol);
+			post.spv3_vol_fbo = 0;
+			post.spv3_vol = 0;
+		}
 	}
 	if (need_ssr && !post.spv3_ssr)
 	{
 		post.spv3_ssr = texture_new(half_fmt, hw, hh, GL_RGBA, NULL);
 		post.spv3_ssr_fbo = framebuffer_new(post.spv3_ssr);
+		glBindFramebuffer(GL_FRAMEBUFFER, post.spv3_ssr_fbo);
+		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+		{
+			glDeleteFramebuffers(1, &post.spv3_ssr_fbo);
+			glDeleteTextures(1, &post.spv3_ssr);
+			post.spv3_ssr_fbo = 0;
+			post.spv3_ssr = 0;
+		}
 	}
 	if (post.spv3_luma_format != luma_fmt || !post.spv3_luma_a[0])
 	{
@@ -3017,7 +3079,7 @@ BOOL xgpu_post_spv3(GLuint source, GLuint source_texture, GLuint destination, GL
 	glBindSampler(1, 0);
 	glBindSampler(2, 0);
 	glBindSampler(3, 0);
-	for (i = 4; i <= 8; i++)
+	for (i = 4; i <= 9; i++)
 	{
 		glActiveTexture(GL_TEXTURE0 + (GLenum)i);
 		glBindTexture(GL_TEXTURE_2D, 0);

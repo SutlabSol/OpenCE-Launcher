@@ -43,7 +43,7 @@ def _generated(fault=False, fault_scan=False):
         is_ff_level_fn,
         function(coop_c, "spv3_has_prefix_ci"),
         function(coop_c, "spv3_has_suffix_ci"),
-        function(coop_c, "spv3_contains_ci"),
+        function(coop_c, "spv3_stristr"),
         function(coop_c, "spv3_bare_name_looks_firefight"),
         function(coop_c, "spv3_coop_firefight_gametype_value"),
         function(coop_c, "spv3_coop_firefight_effects_level"),

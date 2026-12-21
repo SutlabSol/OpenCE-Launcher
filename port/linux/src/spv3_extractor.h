@@ -37,11 +37,9 @@ struct spv3_extract_entry
 {
 	char uuid_bin[96];
 	char rel_dest[160];
-	unsigned long long compressed_size;
 	unsigned long long expected_size;
 	unsigned long long zip_lfh_offset;
 	unsigned long long zip_comp_size;
-	unsigned long long zip_uncomp_size;
 	unsigned long zip_crc;
 	unsigned short zip_method;
 	unsigned char kind;
@@ -57,8 +55,6 @@ struct spv3_extract_plan
 	int source_is_direct_zip;
 	int source_is_existing;
 	char error_message[256];
-	int total_packages_in_manifest;
-	int skipped_non_runtime;
 	int entry_count;
 	int maps_count;
 	int resources_count;
@@ -70,7 +66,6 @@ struct spv3_extract_plan
 	unsigned long long remaining_bytes;
 	unsigned long long disk_free_bytes;
 	int insufficient_space;
-	int missing_bins;
 	struct spv3_extract_entry entries[SPV3_MAX_PLAN_ENTRIES];
 };
 
@@ -92,12 +87,8 @@ struct spv3_extract_progress
 	char log_lines[SPV3_LOG_LINES][128];
 };
 
-/* Finds an SPV3.4 .zip or existing SPV3.4 install directory. */
-int spv3_extract_find_installer(char *out_data_dir, unsigned long cap);
-
 /* Overrides the SPV3.4 source path (supports SPV3.4 .zip or installed folder). */
 int spv3_extract_set_source_dir(char const *picked_path);
-void spv3_extract_clear_source_dir(void);
 
 /* Writes the default extraction destination directory (<data_root>/spv34_maps). */
 void spv3_extract_default_dest_dir(char *out_dest_dir, unsigned long cap);
