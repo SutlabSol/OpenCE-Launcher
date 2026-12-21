@@ -237,8 +237,21 @@ def test_spv3_lumoria_thermal_ssr_rain_skulls_coop_and_version():
     assert 'strcmp(name, "main_menu/blueline")' in menu_tags_c
     assert "if (launchpad_is_spv3_theme_active())" in menu_tags_c
 
-    # SemVer 3.5.4 synchronized across all manifests
-    assert "3.5.4" in read("README.md")
-    assert "v3.5.4" in read("port/windows/halo.rc")
-    assert "3,5,4," in read("tools/windows_build.py")
-    assert '"3.5.4"' in read("port/android/app/build.gradle")
+    # 9. OpenCE 1.1.0a controller navigation & PC virtual keyboard stay isolated from SPV3.4 and Xbox modes
+    glyphs_c = read("port/linux/game/menu_button_glyphs.c")
+    menu_funcs_c = read("port/linux/game/menu_functions.c")
+    vk_c = read("source/interface/virtual_keyboard.c")
+    guard = "launchpad_is_spv3_theme_active() || menu_tags_xbox_quit_only()"
+    assert guard in function(glyphs_c, "menu_controller_navigation")
+    assert guard in function(glyphs_c, "menu_postgame_prompts")
+    assert guard in function(menu_funcs_c, "pc_menu_controller_button")
+    assert guard in function(menu_funcs_c, "pc_menu_controller_prompt")
+    assert "quit_button_launchpad" in function(menu_funcs_c, "pc_menu_controller_button")
+    assert "port_name_entry_active" in vk_c
+    assert "!launchpad_is_spv3_theme_active() && !menu_tags_xbox_quit_only() && name_entry_active()" in function(vk_c, "port_name_entry_active")
+
+    # SemVer 3.5.5 synchronized across all manifests
+    assert "3.5.5" in read("README.md")
+    assert "v3.5.5" in read("port/windows/halo.rc")
+    assert "3,5,5," in read("tools/windows_build.py")
+    assert '"3.5.5"' in read("port/android/app/build.gradle")

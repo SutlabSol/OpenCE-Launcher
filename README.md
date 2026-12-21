@@ -30,11 +30,11 @@ Windows, Android and web browsers.
 
 ## Getting started
 
-## OpenCE Launcher (`spv3.4` branch — `v3.5.4`)
+## OpenCE Launcher (`spv3.4` branch — `v3.5.5`)
 
-> **Beta / WIP**: Active development build integrating SPV3.4 + Yelo features atop OpenCE 1.1.0.
+> **Beta / WIP**: Active development build integrating SPV3.4 + Yelo features atop OpenCE `main` (`7cacd085` / `1.1.0a`).
 
-**OpenCE Launcher `v3.5.4`** fixes water SSR horizontal slicing via exact full-resolution `texelFetch` normal reconstruction and 3-step binary search refinement, and stabilizes loose scenery ground contact (signed-plane collision resolution, nearest-face settling, 40° hillside support, grounded seam nudge recovery, and anti-hover rollback capping) — building on `v3.5.3` (Lumoria visor/terminals, Thermal ironbow LUT, G-channel SSR masking, rain droplets, solid armor ability icons, campaign skulls checkmarks, and SPV3 `"CO-OP OPTIONS"` removal), `v3.5.2`, `v3.5.1`, and `v3.5.0` (OpenCE 1.1.0 `f723d523` merge), plus `v3.4.17`–`v3.4.7`, while keeping Original Xbox and stock OpenCE 1.1.0 modes isolated:
+**OpenCE Launcher `v3.5.5`** syncs with upstream OpenCE `main @ 7cacd085` (`1.1.0a`: controller menu navigation & postgame prompts, unified PC virtual keyboard, active-camo Modern shadows + AMD Soft→Hard fallback, MCC encounter capacity expansion, MCC BSP tangent reconstruction, kick-jump damage flag 15, Android touch chat layout, and musl mirror caching) while keeping PC controller navigation and the PC virtual keyboard isolated to OpenCE mode and preserving the 3-button Launchpad quit dialog — building on `v3.5.4` (SSR water reflection slices & scenery ground contact stability), `v3.5.3` (Lumoria visor/terminals, Thermal ironbow LUT, G-channel SSR masking, rain droplets, solid armor ability icons, campaign skulls checkmarks, and SPV3 `"CO-OP OPTIONS"` removal), `v3.5.2`, `v3.5.1`, and `v3.5.0` (OpenCE 1.1.0 `f723d523` merge), plus `v3.4.17`–`v3.4.7`, while keeping Original Xbox and stock OpenCE modes isolated:
 
 - **Unified Launchpad & SPV3.4 Installer:** Choose between **Original Xbox**, **OpenCE**, and **Halo SPV3.4** at startup — even before any `.map` files are installed — with built-in `.iso`/`.xiso` extraction, direct `.zip`/existing-folder SPV3.4 linking into `spv34_maps/`, ZIP64/deflate-bomb hardening, and clean Launchpad source cache resets.
 - **Dedicated SPV3.4 XML Menus & QType Typography:** Renders SPV3 typography with runtime `QTypePro-CondBook.ttf` vector fonts and dedicated `port/assets/menus/spv3/` XML screens (`lobby`, `server_settings`, `mp_map_select`, `difficulty_select`, `quit_select`) without altering OpenCE 1.1.0 or Original Xbox menus.

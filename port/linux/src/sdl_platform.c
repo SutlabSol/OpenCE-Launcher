@@ -15,6 +15,7 @@ and the debug keyboard that the game's console reads.
 #include "launchpad_art.h"
 #include "launchpad_bridge.h"
 #include "port_config.h"
+#include "keyboard_prompts.h"
 #include "posix.h"
 #include "spv3_extractor.h"
 #include "driver_threading.h"
@@ -2810,6 +2811,7 @@ void platform_pump_events(void)
 	platform_show_pending_message();
 #if !defined(HALO_ANDROID) && !defined(HALO_GLES)
 	menu_cursor_fit();
+	keyboard_prompt_keyboard(SDL_HasKeyboard());
 #endif
 #ifndef HALO_ANDROID
 	updater_poll(platform_window);

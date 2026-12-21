@@ -5,45 +5,38 @@
 #include <string.h>
 
 static unsigned char previous_keys[512];
-static unsigned long previous_buttons[4];
-static int previous_analog[4], connected_ports[4];
-#ifdef HALO_ANDROID
-static int keyboard_active, nonpad_keyboard;
-#else
-static int keyboard_active = 1, nonpad_keyboard = 1;
-#endif
+static unsigned char pad_buttons[4];
+static int connected_ports[4];
+static int keyboard_active;
 static int previous_mouse;
 static int auto_gamepad_active = 0;
 
-void keyboard_prompt_pad(short port, unsigned long buttons, int analog, int connected)
+void keyboard_prompt_pad(short port, unsigned char buttons, int connected)
 {
     if (port < 0 || port >= 4) return;
     if (port == 0)
     {
         if (!connected)
-        {
-            keyboard_active = nonpad_keyboard;
             auto_gamepad_active = 0;
-        }
-        else
-        {
-            if ((buttons & ~previous_buttons[port]) || (analog && !previous_analog[port]))
-                auto_gamepad_active = 1;
-            if (!connected_ports[port] || (buttons & ~previous_buttons[port]) ||
-                (analog && !previous_analog[port])) keyboard_active = 0;
-        }
+        else if (buttons & ~pad_buttons[port])
+            auto_gamepad_active = 1;
     }
     connected_ports[port] = connected;
-    previous_buttons[port] = connected ? buttons : 0;
-    previous_analog[port] = connected ? analog : 0;
+    pad_buttons[port] = buttons;
 }
 
+void keyboard_prompt_keyboard(int connected)
+{
+    keyboard_active = connected;
+}
+
+/* an external keyboard or mouse takes over from touch */
 void keyboard_prompt_keys(unsigned char const *keys, unsigned int count, int mouse)
 {
     unsigned int i;
     if ((mouse & 0x100) || (mouse & ~previous_mouse & 0xff))
     {
-        keyboard_active = nonpad_keyboard = 1;
+        keyboard_active = 1;
         auto_gamepad_active = 0;
     }
     previous_mouse = mouse;
@@ -52,7 +45,7 @@ void keyboard_prompt_keys(unsigned char const *keys, unsigned int count, int mou
     {
         if (keys[i] && !previous_keys[i])
         {
-            keyboard_active = nonpad_keyboard = 1;
+            keyboard_active = 1;
             auto_gamepad_active = 0;
         }
         previous_keys[i] = keys[i];
@@ -61,12 +54,25 @@ void keyboard_prompt_keys(unsigned char const *keys, unsigned int count, int mou
 
 void keyboard_prompt_touch(void)
 {
-    keyboard_active = nonpad_keyboard = 0;
+    keyboard_active = 0;
+    auto_gamepad_active = 0;
 }
 
 int keyboard_prompt_active(short port)
 {
-    return port == 0 && keyboard_active;
+    return port == 0 && !connected_ports[port] && keyboard_active;
+}
+
+int keyboard_prompt_pad_connected(short port)
+{
+    return port >= 0 && port < 4 && connected_ports[port];
+}
+
+/* only physical controller presses can activate menu shortcuts */
+int keyboard_prompt_pad_button(short port, short button)
+{
+    return keyboard_prompt_pad_connected(port) && button >= 0 && button < 8 &&
+        (pad_buttons[port] & (1 << button));
 }
 
 int keyboard_prompt_auto_keyboard_active(short port)
