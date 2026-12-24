@@ -27,17 +27,33 @@
 	<bitmap name="launchpad/footer">
 		<frame png="launchpad:footer" width="480" height="18"/>
 	</bitmap>
+	<bitmap name="launchpad/badge_update">
+		<frame png="launchpad:badge_update_0" width="121" height="23"/>
+		<frame png="launchpad:badge_update_1" width="121" height="23"/>
+	</bitmap>
+	<bitmap name="launchpad/update_banner">
+		<frame png="launchpad:update_banner" width="474" height="21"/>
+	</bitmap>
 	<widget name="main_menu/launchpad/screen" width="640" height="480" flags="pass_unhandled_to_focused_child">
 		<on event="created" run="main menu intialize" label="ring_loop"/>
 		<on event="b" open="main_menu/launchpad/quit_screen"/>
 		<on event="back" open="main_menu/launchpad/quit_screen"/>
 		<child widget="main_menu/launchpad/header" x="90" y="4"/>
 		<child widget="main_menu/launchpad/list"/>
+		<child widget="main_menu/launchpad/badge_opence" x="95" y="263"/>
+		<child widget="main_menu/launchpad/badge_spv3" x="95" y="381"/>
 		<child widget="main_menu/launchpad/footer" x="80" y="454"/>
+		<child widget="main_menu/launchpad/update_banner" x="83" y="451"/>
 	</widget>
 	<widget name="main_menu/launchpad/header" controller="1" width="460" height="54" bitmap="launchpad/header">
 	</widget>
+	<widget name="main_menu/launchpad/badge_opence" controller="1" width="121" height="23" bitmap="launchpad/badge_update">
+	</widget>
+	<widget name="main_menu/launchpad/badge_spv3" controller="1" width="121" height="23" bitmap="launchpad/badge_update">
+	</widget>
 	<widget name="main_menu/launchpad/footer" controller="1" width="480" height="18" bitmap="launchpad/footer">
+	</widget>
+	<widget name="main_menu/launchpad/update_banner" controller="1" width="474" height="21" bitmap="launchpad/update_banner">
 	</widget>
 	<widget name="main_menu/launchpad/list" type="column_list" width="640" height="480" flags="pass_unhandled_to_focused_child up_down_tabs_children">
 		<data input="port launchpad update"/>
@@ -114,7 +130,8 @@
 	<widget name="main_menu/setup/button_bar" type="column_list" width="640" height="28" flags="pass_unhandled_to_focused_child left_right_tabs_items">
 		<child widget="main_menu/setup/pick_spv3_zip" x="88" y="1"/>
 		<child widget="main_menu/setup/pick_spv3_dir" x="256" y="1"/>
-		<child widget="main_menu/setup/done_setup" x="256" y="1"/>
+		<child widget="main_menu/setup/update_spv3" x="148" y="1"/>
+		<child widget="main_menu/setup/done_setup" x="340" y="1"/>
 		<child widget="main_menu/setup/done" x="424" y="1"/>
 	</widget>
 	<widget name="main_menu/setup/pick_spv3_zip" type="text" width="128" height="24" bitmap="bitmaps/text_button_background" text="SPV3.4 .ZIP" font="ui\small_ui" color="#FFFFFFFF" align="center" text_y="2">
@@ -140,6 +157,11 @@
 	<widget name="main_menu/setup/delete_spv3" type="text" width="128" height="24" bitmap="bitmaps/text_button_background" font="ui\small_ui" color="#FFFFFFFF" align="center" text_y="2">
 		<on event="a" run="port setup delete spv3"/>
 		<on event="start" run="port setup delete spv3"/>
+		<on event="left_mouse" run="mouse emit accept event"/>
+	</widget>
+	<widget name="main_menu/setup/update_spv3" type="text" width="152" height="24" bitmap="bitmaps/text_button_background" font="ui\small_ui" color="#FFFFFFFF" align="center" text_y="2">
+		<on event="a" run="port setup spv3 update"/>
+		<on event="start" run="port setup spv3 update"/>
 		<on event="left_mouse" run="mouse emit accept event"/>
 	</widget>
 	<widget name="main_menu/setup/done_setup" type="text" width="128" height="24" bitmap="bitmaps/text_button_background" font="ui\small_ui" color="#FFFFFFFF" align="center" text_y="2">

@@ -80,6 +80,7 @@ enum
 };
 
 static SDL_AtomicInt updater_state;
+static SDL_AtomicInt updater_found_flag;
 struct updater_release
 {
 	long build;
@@ -453,6 +454,7 @@ static int SDLCALL updater_check_thread(void *context)
 		platform_log("update: %s (build %ld) is available (this is build %d)", latest.name, latest.build,
 			HALO_BUILD_NUMBER);
 		updater_latest = latest;
+		SDL_SetAtomicInt(&updater_found_flag, 1);
 		SDL_SetAtomicInt(&updater_state, _updater_available);
 	}
 	else
@@ -828,6 +830,18 @@ void updater_start(void)
 	}
 }
 
+/* Sticky availability accessors for the Launchpad UI (remain true after the
+startup dialog is dismissed). */
+int updater_is_available(void)
+{
+	return SDL_GetAtomicInt(&updater_found_flag) != 0;
+}
+
+const char *updater_available_name(void)
+{
+	return updater_is_available() ? updater_latest.name : "";
+}
+
 /* ---------- a dedicated server's (server.auto_update: server_director.c) */
 
 enum
@@ -1079,6 +1093,16 @@ void updater_poll(SDL_Window *window)
 
 void updater_start(void)
 {
+}
+
+int updater_is_available(void)
+{
+	return 0;
+}
+
+const char *updater_available_name(void)
+{
+	return "";
 }
 
 int updater_server_check(void)

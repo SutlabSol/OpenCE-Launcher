@@ -2107,6 +2107,215 @@ static unsigned char *lp_render_footer_rgba(unsigned long *out_w, unsigned long 
 	return canvas;
 }
 
+static char lp_banner_text[256] = "";
+
+void launchpad_art_set_banner_text(const char *text)
+{
+	if (!text)
+		lp_banner_text[0] = '\0';
+	else
+		snprintf(lp_banner_text, sizeof(lp_banner_text), "%s", text);
+}
+
+static float lp_round_rect_sdf(int x, int y, int x0, int y0, int x1, int y1, int rad)
+{
+	int cx = x < x0 + rad ? (x0 + rad) : (x > x1 - 1 - rad ? (x1 - 1 - rad) : x);
+	int cy = y < y0 + rad ? (y0 + rad) : (y > y1 - 1 - rad ? (y1 - 1 - rad) : y);
+	float dist = sqrtf((float)((x - cx) * (x - cx) + (y - cy) * (y - cy))) - (float)rad;
+
+	if (x >= x0 + rad && x <= x1 - 1 - rad && y >= y0 && y < y1)
+		dist = (float)-((y - y0 < y1 - 1 - y) ? (y - y0) : (y1 - 1 - y));
+	if (y >= y0 + rad && y <= y1 - 1 - rad && x >= x0 && x < x1)
+	{
+		float d2 = (float)-((x - x0 < x1 - 1 - x) ? (x - x0) : (x1 - 1 - x));
+		if (dist > 0.0f || d2 > dist)
+			dist = d2;
+	}
+	return dist;
+}
+
+static void lp_fill_circle_aa(unsigned char *canvas, int cw, int ch,
+	float cx, float cy, float rad, int r, int g, int b, int a)
+{
+	int x0 = (int)floorf(cx - rad - 1.0f);
+	int x1 = (int)ceilf(cx + rad + 1.0f);
+	int y0 = (int)floorf(cy - rad - 1.0f);
+	int y1 = (int)ceilf(cy + rad + 1.0f);
+	int x, y;
+
+	for (y = y0; y <= y1; y++)
+	{
+		if (y < 0 || y >= ch)
+			continue;
+		for (x = x0; x <= x1; x++)
+		{
+			float dx, dy, dist, cov;
+			if (x < 0 || x >= cw)
+				continue;
+			dx = (float)x + 0.5f - cx;
+			dy = (float)y + 0.5f - cy;
+			dist = sqrtf(dx * dx + dy * dy);
+			cov = rad + 0.5f - dist;
+			if (cov <= 0.0f)
+				continue;
+			if (cov > 1.0f)
+				cov = 1.0f;
+			lp_blend_pixel(&canvas[(y * cw + x) * 4], r, g, b, (int)((float)a * cov));
+		}
+	}
+}
+
+static unsigned char *lp_render_update_badge_rgba(int focused,
+	unsigned long *out_w, unsigned long *out_h)
+{
+	const int cw = 484;
+	const int ch = 92;
+	const int x0 = 10, y0 = 10, x1 = 474, y1 = 82;
+	const int rad = 14;
+	const int chip_x1 = x0 + 60;
+	unsigned char *canvas = calloc((size_t)(cw * ch * 4), 1);
+	const stbtt_fontinfo *font;
+	int x, y;
+	int cx, cy;
+	int dy;
+
+	if (!canvas)
+		return NULL;
+	lp_ensure_fonts();
+
+	/* Soft cyan outer bloom */
+	for (y = 0; y < ch; y++)
+	{
+		for (x = 0; x < cw; x++)
+		{
+			float d = lp_round_rect_sdf(x, y, x0, y0, x1, y1, rad);
+			if (d >= 0.0f && d < 10.0f)
+			{
+				float t = 1.0f - d / 10.0f;
+				int ga = (int)((focused ? 128.0f : 86.0f) * t * t);
+				if (ga > 0)
+					lp_blend_pixel(&canvas[(y * cw + x) * 4], 92, 212, 255, ga);
+			}
+		}
+	}
+
+	/* Interior clipped strictly to inner rounded pill */
+	for (y = y0 + 1; y < y1 - 1; y++)
+	{
+		for (x = x0 + 1; x < x1 - 1; x++)
+		{
+			float dist = lp_round_rect_sdf(x, y, x0 + 2, y0 + 2, x1 - 2, y1 - 2, rad - 2);
+			float cov = 0.5f - dist;
+			unsigned char *px;
+			int fr, fg, fb, fa;
+
+			if (cov <= 0.0f)
+				continue;
+			if (cov > 1.0f)
+				cov = 1.0f;
+			px = &canvas[(y * cw + x) * 4];
+			if (x < chip_x1)
+			{
+				fr = focused ? 26 : 20;
+				fg = focused ? 98 : 74;
+				fb = focused ? 152 : 122;
+				fa = focused ? 240 : 230;
+			}
+			else
+			{
+				fr = focused ? 12 : 8;
+				fg = focused ? 34 : 22;
+				fb = focused ? 64 : 46;
+				fa = focused ? 238 : 228;
+			}
+			lp_blend_pixel(px, fr, fg, fb, (int)((float)fa * cov));
+			if (y < y0 + 34)
+				lp_blend_pixel(px, 140, 224, 255, (int)(22.0f * cov));
+			if ((x == chip_x1 || x == chip_x1 + 1) && y >= y0 + 3 && y < y1 - 3)
+				lp_blend_pixel(px, 120, 220, 255, (int)(195.0f * cov));
+		}
+	}
+
+	/* Crisp outer rounded border */
+	lp_fill_round_rect(canvas, cw, ch, x0, y0, x1, y1, rad,
+		0, 0, 0, 0,
+		focused ? 118 : 84, focused ? 220 : 178, focused ? 255 : 235, focused ? 255 : 242, 4);
+
+	/* Downward update arrow icon centered in left chip */
+	cx = x0 + 32;
+	cy = (y0 + y1) / 2;
+	for (y = cy - 16; y <= cy + 2; y++)
+	{
+		for (x = cx - 4; x <= cx + 4; x++)
+			lp_blend_pixel(&canvas[(y * cw + x) * 4], 234, 248, 255, 255);
+	}
+	for (dy = 0; dy <= 14; dy++)
+	{
+		int py = cy - 1 + dy;
+		int hw = 14 - dy;
+		for (x = cx - hw; x <= cx + hw; x++)
+			lp_blend_pixel(&canvas[(py * cw + x) * 4], 234, 248, 255, 255);
+	}
+	lp_fill_round_rect(canvas, cw, ch, cx - 14, cy + 14, cx + 14, cy + 20, 2,
+		132, 226, 255, 255, 0, 0, 0, 0, 0);
+
+	font = lp_fonts.has_bold ? &lp_fonts.bold : (lp_fonts.has_semi ? &lp_fonts.semi : NULL);
+	if (font)
+	{
+		const char *label = "UPDATE AVAILABLE";
+		float px = 30.0f;
+		float track = 1.6f;
+		float tw = lp_measure_text(font, px, track, label);
+		int ascent = 0, descent = 0, line_gap = 0;
+		int gx0 = 0, gy0 = 0, gx1 = 0, gy1 = 0;
+		float scale, tx, ty;
+
+		stbtt_GetFontVMetrics(font, &ascent, &descent, &line_gap);
+		scale = stbtt_ScaleForPixelHeight(font, px);
+		stbtt_GetCodepointBitmapBox(font, 'H', scale, scale, &gx0, &gy0, &gx1, &gy1);
+		tx = (float)chip_x1 + ((float)(x1 - chip_x1) - tw) * 0.5f - 2.0f;
+		ty = (float)(y0 + y1) * 0.5f - 0.5f * (float)(gy0 + gy1) - (float)ascent * scale;
+		lp_draw_text_shadow(canvas, cw, ch, font, px, tx, ty, track,
+			focused ? 242 : 225, focused ? 250 : 240, 255, 255, 185, label);
+	}
+
+	if (out_w) *out_w = (unsigned long)cw;
+	if (out_h) *out_h = (unsigned long)ch;
+	return canvas;
+}
+
+static unsigned char *lp_render_banner_plate_rgba(int w, int h)
+{
+	unsigned char *canvas = calloc((size_t)(w * h * 4), 1);
+	const int pad = 6;
+	int rad = (h - pad * 2) / 2;
+	int x, y;
+
+	if (!canvas)
+		return NULL;
+	/* Restrained outer glow matching CONTENT SETUP pill */
+	for (y = 0; y < h; y++)
+	{
+		for (x = 0; x < w; x++)
+		{
+			float d = lp_round_rect_sdf(x, y, pad, pad, w - pad, h - pad, rad);
+			if (d >= 0.0f && d < 6.0f)
+			{
+				float t = 1.0f - d / 6.0f;
+				int ga = (int)(54.0f * t * t);
+				if (ga > 0)
+					lp_blend_pixel(&canvas[(y * w + x) * 4], 86, 178, 232, ga);
+			}
+		}
+	}
+	/* Navy-glass capsule matching lp_render_button_rgba */
+	lp_fill_round_rect(canvas, w, h, pad, pad, w - pad, h - pad, rad,
+		9, 23, 46, 218,
+		76, 148, 204, 238,
+		4);
+	return canvas;
+}
+
 static void lp_draw_qtype_glow_text(unsigned char *canvas, int cw, int ch,
 	const stbtt_fontinfo *font, float px_h, float x_ratio, float x, float y, float track,
 	int r, int g, int b, int a, int glow_r, int glow_g, int glow_b, int glow_a,
@@ -4660,6 +4869,23 @@ unsigned char *launchpad_art_render_rgba(const char *spec, const char *data_root
 		return lp_render_header_rgba(out_w, out_h);
 	if (!strcmp(spec, "footer"))
 		return lp_render_footer_rgba(out_w, out_h);
+	if (!strcmp(spec, "update_banner"))
+	{
+		unsigned char *plate;
+		if (lp_banner_text[0])
+			return launchpad_art_render_banner_rgba(lp_banner_text, out_w, out_h);
+		plate = lp_render_banner_plate_rgba(1896, 84);
+		if (plate)
+		{
+			*out_w = 1896;
+			*out_h = 84;
+		}
+		return plate;
+	}
+	if (!strcmp(spec, "badge_update_0"))
+		return lp_render_update_badge_rgba(0, out_w, out_h);
+	if (!strcmp(spec, "badge_update_1"))
+		return lp_render_update_badge_rgba(1, out_w, out_h);
 	if (!strcmp(spec, "spv3_mp_header"))
 		return lp_render_spv3_mp_header_rgba(data_root, out_w, out_h);
 	if (!strncmp(spec, "spv3_video_bg_", 14) && spec[14] >= '0' && spec[14] <= '6' && spec[15] == '\0')
@@ -4782,50 +5008,57 @@ unsigned int launchpad_art_texture(const char *spec, unsigned long *levels)
 unsigned char *launchpad_art_render_banner_rgba(const char *text,
 	unsigned long *out_w, unsigned long *out_h)
 {
-	const int w = 1580;
-	const int h = 72;
+	const int w = 1896;
+	const int h = 84;
 	unsigned char *canvas;
 	const stbtt_fontinfo *font;
-	float px = 32.0f;
-	float track = 1.1f;
+	float px = 27.0f;
+	float track = 1.3f;
 	float tw = 0.0f;
 	int ascent = 0, descent = 0, line_gap = 0;
-	float scale, text_y;
+	int gx0 = 0, gy0 = 0, gx1 = 0, gy1 = 0;
+	float scale, text_y, total_w, start_x;
+	const float dot_r = 7.0f;
+	const float dot_gap = 18.0f;
 
 	if (out_w) *out_w = 0;
 	if (out_h) *out_h = 0;
 	if (!text || !*text)
 		return NULL;
-	canvas = calloc((size_t)(w * h * 4), 1);
+	canvas = lp_render_banner_plate_rgba(w, h);
 	if (!canvas)
 		return NULL;
 	lp_ensure_fonts();
-	font = lp_fonts.has_semi ? &lp_fonts.semi : (lp_fonts.has_bold ? &lp_fonts.bold : NULL);
-
-	lp_fill_round_rect(canvas, w, h, 4, 4, w - 4, h - 4, 20,
-		10, 26, 48, 236, 108, 208, 255, 245, 3);
-	lp_fill_round_rect(canvas, w, h, 14, 18, 22, h - 18, 3,
-		116, 220, 255, 220, 0, 0, 0, 0, 0);
-	lp_fill_round_rect(canvas, w, h, w - 22, 18, w - 14, h - 18, 3,
-		116, 220, 255, 220, 0, 0, 0, 0, 0);
+	font = lp_fonts.has_bold ? &lp_fonts.bold : (lp_fonts.has_semi ? &lp_fonts.semi : NULL);
 
 	if (font)
 	{
-		while (px > 15.0f)
+		while (px > 16.0f)
 		{
 			tw = lp_measure_text(font, px, track, text);
-			if (tw <= (float)(w - 84))
+			if (tw <= (float)(w - 140))
 				break;
 			px -= 2.0f;
-			track = px > 24.0f ? 1.0f : 0.6f;
+			track = track - 0.15f;
+			if (track < 0.6f)
+				track = 0.6f;
 		}
 		tw = lp_measure_text(font, px, track, text);
+		total_w = (dot_r * 2.0f + dot_gap) + tw;
+		start_x = ((float)w - total_w) * 0.5f;
+
+		lp_fill_circle_aa(canvas, w, h, start_x + dot_r, (float)h * 0.5f,
+			dot_r + 3.0f, 104, 212, 255, 75);
+		lp_fill_circle_aa(canvas, w, h, start_x + dot_r, (float)h * 0.5f,
+			dot_r, 120, 222, 255, 255);
+
 		stbtt_GetFontVMetrics(font, &ascent, &descent, &line_gap);
 		scale = stbtt_ScaleForPixelHeight(font, px);
-		text_y = ((float)h - (float)(ascent + descent) * scale) * 0.5f - 1.0f;
+		stbtt_GetCodepointBitmapBox(font, 'H', scale, scale, &gx0, &gy0, &gx1, &gy1);
+		text_y = (float)h * 0.5f - 0.5f * (float)(gy0 + gy1) - (float)ascent * scale;
 		lp_draw_text_shadow(canvas, w, h, font, px,
-			(float)w * 0.5f - tw * 0.5f, text_y, track,
-			236, 246, 255, 255, 195, text);
+			start_x + dot_r * 2.0f + dot_gap, text_y, track,
+			225, 238, 255, 255, 175, text);
 	}
 	if (out_w) *out_w = (unsigned long)w;
 	if (out_h) *out_h = (unsigned long)h;

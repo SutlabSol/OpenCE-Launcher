@@ -1210,6 +1210,28 @@ void halo_menus_art_invalidate_launchpad(void)
 	}
 }
 
+void halo_menus_art_invalidate_launchpad_spec(const char *spec)
+{
+	long index;
+
+	if (!spec || !spec[0])
+		return;
+	for (index = 0; index < art_count; index++)
+	{
+		if (art[index].png && strcmp(art[index].png, spec) == 0)
+		{
+			if (art[index].texture)
+			{
+				xgpu_gl_texture_deleted(art[index].texture);
+				glDeleteTextures(1, &art[index].texture);
+				art[index].texture = 0;
+			}
+			art[index].failed = 0;
+			art[index].levels = 0;
+		}
+	}
+}
+
 unsigned int menu_art_texture(unsigned long data, unsigned long *levels)
 {
 	unsigned long bit = art_filter_bit(data);

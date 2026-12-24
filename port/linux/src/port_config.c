@@ -1644,6 +1644,12 @@ static const struct config_setting config_settings[] =
 		"SPV3 Hunter ragdoll body weight percentage (10-200, default 60)." },
 	{ "spv3.bw_other", _config_integer, "60", "HALO_SPV3_BW_OTHER", _environment_value, _platform_all,
 		"SPV3 fallback ragdoll body weight percentage for other bipeds (10-200, default 60)." },
+	{ "spv3.content_auto_check", _config_boolean, "true", "HALO_SPV3_CONTENT_AUTO_CHECK", _environment_value, _platform_all,
+		"Check the configured SPV3.4 content repository for incremental updates at Launchpad startup." },
+	{ "spv3.content_repo", _config_string, "\"\"", "HALO_SPV3_CONTENT_REPO", _environment_value, _platform_all,
+		"GitHub owner/repo slug hosting signed SPV3.4 content update releases (empty disables checks)." },
+	{ "spv3.content_pubkey", _config_string, "\"\"", "HALO_SPV3_CONTENT_KEY", _environment_value, _platform_all,
+		"Pinned Ed25519 public key (ed25519:<64-hex>) used to verify SPV3.4 content manifests." },
 };
 
 #define NUMBER_OF_CONFIG_SETTINGS (sizeof(config_settings) / sizeof(config_settings[0]))

@@ -50,9 +50,15 @@ void launchpad_art_set_haloce_bitmap(int slot_kind, const unsigned char *data,
 	unsigned long size, unsigned long width, unsigned long height, int format, int swizzled);
 void launchpad_art_clear_cached_sources(void);
 void launchpad_art_clear_xbox_sources(void);
+void launchpad_art_set_banner_text(const char *text);
 void halo_menus_art_invalidate_launchpad(void);
+void halo_menus_art_invalidate_launchpad_spec(const char *spec);
 void halo_menus_art_invalidate_themed(void);
 int launchpad_is_spv3_theme_active(void);
+
+/* Sticky OpenCE self-updater status for Launchpad badges and banner. */
+int updater_is_available(void);
+const char *updater_available_name(void);
 
 /* F9 / global return-to-Launchpad signal between platform and game loop. */
 void launchpad_request_return(void);

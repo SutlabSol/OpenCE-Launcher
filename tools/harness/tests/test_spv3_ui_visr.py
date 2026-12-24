@@ -270,8 +270,25 @@ def test_spv3_lumoria_thermal_ssr_rain_skulls_coop_and_version():
     vm_c = read("port/linux/game/spv3_viewmodels.c")
     assert "cache_subengine_is_spv3()" in function(vm_c, "spv3_vm_is_spv3_context")
 
-    # SemVer 3.5.6 synchronized across all manifests
-    assert "3.5.6" in read("README.md")
-    assert "v3.5.6" in read("port/windows/halo.rc")
-    assert "3,5,6," in read("tools/windows_build.py")
-    assert '"3.5.6"' in read("port/android/app/build.gradle")
+    # Launchpad update UI badges + restyled banner (v3.6.1)
+    lp_art_c = read("port/linux/src/launchpad_art.c")
+    lp_xml = read("port/assets/menus/ce/main_menu.launchpad.xml")
+    assert 'png="launchpad:badge_update_0" width="121" height="23"' in lp_xml
+    assert 'png="launchpad:badge_update_1" width="121" height="23"' in lp_xml
+    assert 'widget="main_menu/launchpad/badge_opence" x="95" y="263"' in lp_xml
+    assert 'widget="main_menu/launchpad/badge_spv3" x="95" y="381"' in lp_xml
+    assert 'png="launchpad:update_banner" width="474" height="21"' in lp_xml
+    assert 'widget="main_menu/launchpad/update_banner" x="83" y="451"' in lp_xml
+    assert 'ui\\small_ui' not in lp_xml.split('name="main_menu/launchpad/update_banner"')[1].split("</widget>")[0]
+    assert "badge_update_0" in lp_art_c and "badge_update_1" in lp_art_c
+    assert "launchpad_art_set_banner_text" in lp_art_c
+    assert "halo_menus_art_invalidate_launchpad_spec" in read("port/linux/src/menu_files.c")
+    assert "int updater_is_available(void)" in read("port/linux/src/updater.c")
+    assert "updater_is_available()" in function(menu_funcs_c, "launchpad_ui_update")
+    assert "updater_is_available()" in read("port/linux/src/launchpad_pre.c")
+
+    # SemVer 3.6.1 synchronized across all manifests
+    assert "3.6.1" in read("README.md")
+    assert "v3.6.1" in read("port/windows/halo.rc")
+    assert "3,6,1," in read("tools/windows_build.py")
+    assert '"3.6.1"' in read("port/android/app/build.gradle")

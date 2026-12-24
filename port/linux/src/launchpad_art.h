@@ -11,7 +11,8 @@ both the Pre-Engine SDL3 Launchpad and the in-engine OpenGL widget renderer.
 
 /* Renders a Launchpad element ("header", "footer", "xbox_0"/"xbox_1",
    "opence_0"/"opence_1", "spv3_0"/"spv3_1", "btn_setup_0"/"btn_setup_1",
-   "btn_quit_0"/"btn_quit_1") into a newly malloc'd RGBA8888 pixel buffer. */
+   "btn_quit_0"/"btn_quit_1", "badge_update_0"/"badge_update_1",
+   "update_banner") into a newly malloc'd RGBA8888 pixel buffer. */
 unsigned char *launchpad_art_render_rgba(
 	const char *spec,
 	const char *data_root,
@@ -36,6 +37,9 @@ void launchpad_art_clear_cached_sources(void);
 
 /* Clears cached Xbox/OpenCE card backgrounds and logo when Xbox maps change. */
 void launchpad_art_clear_xbox_sources(void);
+
+/* Sets the text baked into the "update_banner" spec on next render. */
+void launchpad_art_set_banner_text(const char *text);
 
 /* Renders an antialiased Halo-styled status pill guaranteed to fit within its box. */
 unsigned char *launchpad_art_render_banner_rgba(

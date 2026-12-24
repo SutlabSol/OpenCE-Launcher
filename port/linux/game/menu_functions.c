@@ -136,6 +136,7 @@ extern char const *tag_get_name(long tag_index);
 #include "opensauce_hs.h"
 #include "spv3_coop.h"
 #include "spv3_maps.h"
+#include "../src/spv3_content_update.h"
 #include "../src/spv3_extractor.h"
 
 #include <stdio.h>
@@ -11910,6 +11911,7 @@ static struct
 	boolean spv3_only;
 	boolean open_as_spv3_only;
 	int confirm_delete; /* 0 = none, 1 = spv3, 2 = xbox */
+	int last_cu_state;
 	char status_note[128];
 } lp_setup_ui;
 
@@ -11981,7 +11983,94 @@ static void launchpad_ui_update(struct widget_instance *list)
 	static unsigned long last_probe = 0;
 	static int last_xbox = -1;
 	static int last_spv3 = -1;
+	static boolean cu_auto_checked = FALSE;
+	static char last_banner_msg[256] = "";
 	unsigned long now = system_milliseconds();
+	struct spv3_content_update_status cu;
+	int opence_upd;
+	int spv3_upd;
+
+	if (!cu_auto_checked)
+	{
+		char const *root = platform_data_root();
+		cu_auto_checked = TRUE;
+		if (config_boolean("spv3.content_auto_check") &&
+			platform_has_spv3_maps(root, NULL, 0) &&
+			spv3_content_is_configured())
+		{
+			spv3_content_check_start(root);
+		}
+	}
+	spv3_content_poll(&cu);
+	opence_upd = updater_is_available();
+	spv3_upd = (cu.state == SPV3_UPDATE_AVAILABLE);
+	if (list && list->parent)
+	{
+		struct widget_instance *footer = named(list->parent, "footer", 0);
+		struct widget_instance *banner = named(list->parent, "update_banner", 0);
+		struct widget_instance *badge_opence = named(list->parent, "badge_opence", 0);
+		struct widget_instance *badge_spv3 = named(list->parent, "badge_spv3", 0);
+		struct widget_instance *card_opence = named(list, "card_opence", 0);
+		struct widget_instance *card_spv3 = named(list, "card_spv3", 0);
+		char msg[256] = "";
+
+		if (badge_opence)
+		{
+			badge_opence->visible = opence_upd ? TRUE : FALSE;
+			if (badge_opence->animation.number_of_sprite_frames == 2)
+				badge_opence->animation.current_frame_index = (list->focused_child == card_opence) ? 1 : 0;
+		}
+		if (badge_spv3)
+		{
+			badge_spv3->visible = spv3_upd ? TRUE : FALSE;
+			if (badge_spv3->animation.number_of_sprite_frames == 2)
+				badge_spv3->animation.current_frame_index = (list->focused_child == card_spv3) ? 1 : 0;
+		}
+
+		if (opence_upd && spv3_upd)
+		{
+			snprintf(msg, sizeof(msg),
+				"UPDATES AVAILABLE: OPENCE & SPV3.4 (%s, %d FILE%s)  |  OPEN CONTENT SETUP",
+				cu.revision, cu.files_to_update, cu.files_to_update == 1 ? "" : "S");
+		}
+		else if (spv3_upd)
+		{
+			snprintf(msg, sizeof(msg),
+				"SPV3.4 UPDATE AVAILABLE (%s, %d FILE%s)  |  OPEN CONTENT SETUP",
+				cu.revision, cu.files_to_update, cu.files_to_update == 1 ? "" : "S");
+		}
+		else if (opence_upd)
+		{
+			char const *op_name = updater_available_name();
+			snprintf(msg, sizeof(msg),
+				"OPENCE UPDATE AVAILABLE (%s)  |  CHECK RELEASES OR RESTART",
+				(op_name && op_name[0]) ? op_name : "NEW BUILD");
+		}
+		else if (cu.state == SPV3_UPDATE_CHECKING)
+		{
+			snprintf(msg, sizeof(msg), "CHECKING FOR SPV3.4 UPDATES...");
+		}
+
+		if (banner)
+		{
+			if (msg[0])
+			{
+				if (strcmp(last_banner_msg, msg) != 0)
+				{
+					snprintf(last_banner_msg, sizeof(last_banner_msg), "%s", msg);
+					launchpad_art_set_banner_text(msg);
+					halo_menus_art_invalidate_launchpad_spec("launchpad:update_banner");
+				}
+				banner->visible = TRUE;
+				if (footer) footer->visible = FALSE;
+			}
+			else
+			{
+				banner->visible = FALSE;
+				if (footer) footer->visible = TRUE;
+			}
+		}
+	}
 
 	if (list != last_list)
 	{
@@ -12122,15 +12211,48 @@ static boolean lp_setup_start(void)
 	return TRUE;
 }
 
+static boolean lp_setup_spv3_update(void)
+{
+	struct spv3_extract_progress p;
+	struct platform_xiso_progress xp;
+	struct spv3_content_update_status cu;
+	char const *root = platform_data_root();
+
+	lp_setup_ui.confirm_delete = 0;
+	spv3_extract_poll(&p);
+	platform_extract_xbox_iso_poll(&xp);
+	spv3_content_poll(&cu);
+	if (lp_setup_ui.spv3_only || p.state == SPV3_EXTRACT_RUNNING || xp.state == 1)
+		return TRUE;
+	if (cu.state == SPV3_UPDATE_CHECKING || cu.state == SPV3_UPDATE_DOWNLOADING)
+	{
+		spv3_content_cancel();
+	}
+	else if (cu.state == SPV3_UPDATE_AVAILABLE)
+	{
+		lp_setup_ui.status_note[0] = '\0';
+		spv3_content_apply_start();
+	}
+	else if (platform_has_spv3_maps(root, NULL, 0) && spv3_content_is_configured())
+	{
+		lp_setup_ui.status_note[0] = '\0';
+		spv3_content_check_start(root);
+	}
+	return TRUE;
+}
+
 static boolean lp_setup_delete_spv3(void)
 {
 	struct spv3_extract_progress p;
 	struct platform_xiso_progress xp;
+	struct spv3_content_update_status cu;
 	char const *root = platform_data_root();
 
 	spv3_extract_poll(&p);
 	platform_extract_xbox_iso_poll(&xp);
-	if (lp_setup_ui.spv3_only || p.state == SPV3_EXTRACT_RUNNING || xp.state == 1)
+	spv3_content_poll(&cu);
+	if (lp_setup_ui.spv3_only || p.state == SPV3_EXTRACT_RUNNING || xp.state == 1 ||
+		cu.state == SPV3_UPDATE_CHECKING || cu.state == SPV3_UPDATE_DOWNLOADING)
 		return TRUE;
 	if (!platform_has_spv3_maps(root, NULL, 0))
 		return TRUE;
@@ -12146,6 +12268,8 @@ static boolean lp_setup_delete_spv3(void)
 	{
 		memset(&lp_setup_ui.plan, 0, sizeof(lp_setup_ui.plan));
 		lp_setup_ui.found = FALSE;
+		spv3_content_reset();
+		lp_setup_ui.last_cu_state = SPV3_UPDATE_IDLE;
 		launchpad_art_clear_cached_sources();
 		halo_menus_art_invalidate_launchpad();
 	}
@@ -12156,11 +12280,14 @@ static boolean lp_setup_delete_xbox(void)
 {
 	struct spv3_extract_progress p;
 	struct platform_xiso_progress xp;
+	struct spv3_content_update_status cu;
 	char const *root = platform_data_root();
 
 	spv3_extract_poll(&p);
 	platform_extract_xbox_iso_poll(&xp);
-	if (lp_setup_ui.spv3_only || p.state == SPV3_EXTRACT_RUNNING || xp.state == 1)
+	spv3_content_poll(&cu);
+	if (lp_setup_ui.spv3_only || p.state == SPV3_EXTRACT_RUNNING || xp.state == 1 ||
+		cu.state == SPV3_UPDATE_CHECKING || cu.state == SPV3_UPDATE_DOWNLOADING)
 		return TRUE;
 	if (!platform_has_xbox_maps(root))
 		return TRUE;
@@ -12185,6 +12312,7 @@ static boolean lp_setup_back(struct widget_instance *widget, boolean *widget_del
 {
 	struct spv3_extract_progress p;
 	struct platform_xiso_progress xp;
+	struct spv3_content_update_status cu;
 
 	lp_setup_ui.confirm_delete = 0;
 	platform_extract_xbox_iso_poll(&xp);
@@ -12194,6 +12322,12 @@ static boolean lp_setup_back(struct widget_instance *widget, boolean *widget_del
 	if (p.state == SPV3_EXTRACT_RUNNING)
 	{
 		spv3_extract_cancel();
+		return TRUE;
+	}
+	spv3_content_poll(&cu);
+	if (cu.state == SPV3_UPDATE_CHECKING || cu.state == SPV3_UPDATE_DOWNLOADING)
+	{
+		spv3_content_cancel();
 		return TRUE;
 	}
 	halo_menus_art_invalidate_launchpad();
@@ -12206,6 +12340,7 @@ static void lp_setup_update(struct widget_instance *screen)
 {
 	struct spv3_extract_progress sp;
 	struct platform_xiso_progress xp;
+	struct spv3_content_update_status cu;
 	struct widget_instance *title = named(screen, "title", 0);
 	struct widget_instance *action_bar = named(screen, "action_bar", 0);
 	struct widget_instance *button_bar = named(screen, "button_bar", 0);
@@ -12213,10 +12348,12 @@ static void lp_setup_update(struct widget_instance *screen)
 	struct widget_instance *action = named(screen, "action", 0);
 	struct widget_instance *del_xbox = named(screen, "delete_xbox", 0);
 	struct widget_instance *del_spv3 = named(screen, "delete_spv3", 0);
+	struct widget_instance *upd_spv3 = named(screen, "update_spv3", 0);
 	struct widget_instance *pick_zip = named(screen, "pick_spv3_zip", 0);
 	struct widget_instance *pick_dir = named(screen, "pick_spv3_dir", 0);
 	struct widget_instance *done_setup_btn = named(screen, "done_setup", 0);
 	struct widget_instance *done_btn = named(screen, "done", 0);
+	boolean cu_busy;
 	boolean busy;
 	char const *root = platform_data_root();
 	int xbox_ok = platform_has_xbox_maps(root);
@@ -12224,7 +12361,22 @@ static void lp_setup_update(struct widget_instance *screen)
 
 	spv3_extract_poll(&sp);
 	platform_extract_xbox_iso_poll(&xp);
-	busy = (sp.state == SPV3_EXTRACT_RUNNING || xp.state == 1);
+	spv3_content_poll(&cu);
+	cu_busy = (cu.state == SPV3_UPDATE_CHECKING || cu.state == SPV3_UPDATE_DOWNLOADING);
+	busy = (sp.state == SPV3_EXTRACT_RUNNING || xp.state == 1 || cu_busy);
+	if (cu.state == SPV3_UPDATE_DONE && lp_setup_ui.last_cu_state != SPV3_UPDATE_DONE)
+	{
+		launchpad_art_clear_cached_sources();
+		halo_menus_art_invalidate_launchpad();
+		snprintf(lp_setup_ui.status_note, sizeof(lp_setup_ui.status_note),
+			"SPV3.4 updated to %s (%d file(s))!", cu.revision, cu.files_done);
+	}
+	else if (cu.state == SPV3_UPDATE_ERROR && lp_setup_ui.last_cu_state != SPV3_UPDATE_ERROR)
+	{
+		snprintf(lp_setup_ui.status_note, sizeof(lp_setup_ui.status_note), "%s",
+			cu.error_message[0] ? cu.error_message : "SPV3.4 update failed.");
+	}
+	lp_setup_ui.last_cu_state = cu.state;
 	if (sp.state == SPV3_EXTRACT_DONE && lp_setup_ui.need_rescan_on_done)
 	{
 		lp_setup_ui.need_rescan_on_done = FALSE;
@@ -12295,6 +12447,28 @@ static void lp_setup_update(struct widget_instance *screen)
 		pick_dir->visible = lp_setup_ui.spv3_only && !busy;
 		pick_dir->disabled = !pick_dir->visible;
 	}
+	if (upd_spv3)
+	{
+		boolean upd_ok = FALSE;
+		upd_spv3->visible = !lp_setup_ui.spv3_only && (!busy || cu_busy);
+		if (cu_busy)
+		{
+			text_set(upd_spv3, L"CANCEL");
+			upd_ok = TRUE;
+		}
+		else if (cu.state == SPV3_UPDATE_AVAILABLE)
+		{
+			text_set(upd_spv3, L"UPDATE SPV3.4");
+			upd_ok = spv3_ok && !busy;
+		}
+		else
+		{
+			text_set(upd_spv3, L"CHECK UPDATES");
+			upd_ok = spv3_ok && spv3_content_is_configured() && !busy;
+		}
+		upd_spv3->disabled = !upd_spv3->visible || !upd_ok;
+		upd_spv3->alpha_modifier = upd_ok ? 1.0f : 0.42f;
+	}
 	if (done_setup_btn)
 	{
 		done_setup_btn->visible = !lp_setup_ui.spv3_only && !busy;
@@ -12325,6 +12499,8 @@ static void lp_setup_update(struct widget_instance *screen)
 	{
 		if (pick_zip && pick_zip->visible && !pick_zip->disabled)
 			button_bar->focused_child = pick_zip;
+		else if (upd_spv3 && upd_spv3->visible && !upd_spv3->disabled)
+			button_bar->focused_child = upd_spv3;
 		else if (done_setup_btn && done_setup_btn->visible && !done_setup_btn->disabled)
 			button_bar->focused_child = done_setup_btn;
 		else if (done_btn && done_btn->visible && !done_btn->disabled)
@@ -12347,6 +12523,7 @@ static void lp_setup_text(struct widget_instance *widget)
 {
 	struct spv3_extract_progress sp;
 	struct platform_xiso_progress xp;
+	struct spv3_content_update_status cu;
 	char buf[1024];
 	wchar_t wide[1024];
 	char src_short[80];
@@ -12359,7 +12536,22 @@ static void lp_setup_text(struct widget_instance *widget)
 
 	spv3_extract_poll(&sp);
 	platform_extract_xbox_iso_poll(&xp);
-	if (xp.state == 1)
+	spv3_content_poll(&cu);
+	if (cu.state == SPV3_UPDATE_DOWNLOADING)
+	{
+		int pct = cu.bytes_total ? (int)((cu.bytes_done * 100ULL) / cu.bytes_total) : 0;
+		lp_format_bar(bar, sizeof(bar), pct);
+		snprintf(buf, sizeof(buf),
+			"SPV3.4 CONTENT UPDATER (%s)\n"
+			"  Progress: %s %d%% (%d/%d files, %.2f / %.2f MB)\n"
+			"  File:     %s\n"
+			"  Status:   %s",
+			cu.revision, bar, pct, cu.files_done, cu.files_to_update,
+			(double)cu.bytes_done / 1048576.0, (double)cu.bytes_total / 1048576.0,
+			cu.current_file[0] ? cu.current_file : "-",
+			cu.current_status[0] ? cu.current_status : "Downloading...");
+	}
+	else if (xp.state == 1)
 	{
 		int pct = xp.total ? (int)((xp.done * 100ULL) / xp.total) : 0;
 		lp_format_bar(bar, sizeof(bar), pct);
@@ -12435,18 +12627,34 @@ static void lp_setup_text(struct widget_instance *widget)
 	}
 	else
 	{
+		char upd_line[192];
 		lp_shorten_path(root, dst_short, sizeof(dst_short), 48);
 		lp_shorten_path(spv3_ok ? spv3_dir : "-", src_short, sizeof(src_short), 48);
+		if (!spv3_content_is_configured())
+			snprintf(upd_line, sizeof(upd_line), "Disabled (no content repo/key configured)");
+		else if (cu.state == SPV3_UPDATE_CHECKING)
+			snprintf(upd_line, sizeof(upd_line), "%s", cu.current_status[0] ? cu.current_status : "Checking...");
+		else if (cu.state == SPV3_UPDATE_AVAILABLE)
+			snprintf(upd_line, sizeof(upd_line), "Update available: %s (%d file(s), %.2f MB) - Click UPDATE SPV3.4",
+				cu.revision, cu.files_to_update, (double)cu.bytes_total / 1048576.0);
+		else if (cu.state == SPV3_UPDATE_ERROR)
+			snprintf(upd_line, sizeof(upd_line), "Error: %.140s", cu.error_message[0] ? cu.error_message : "update failed");
+		else if (cu.current_status[0])
+			snprintf(upd_line, sizeof(upd_line), "%s", cu.current_status);
+		else
+			snprintf(upd_line, sizeof(upd_line), "Ready (%s)", cu.repo[0] ? cu.repo : "configured");
 		snprintf(buf, sizeof(buf),
 			"DATA ROOT: %s\n"
 			"ORIGINAL XBOX: %s   |   OPENCE: %s\n"
-			"HALO SPV3.4: %s (%s)\n\n"
-			"Use DELETE XBOX / DELETE SPV3.4 below to remove or unlink installs,\n"
-			"or click BACK to return to the Launchpad.\n%s",
+			"HALO SPV3.4: %s (%s)\n"
+			"SPV3.4 UPDATES: %s\n\n"
+			"Use DELETE XBOX / DELETE SPV3.4 to remove installs,\n"
+			"CHECK UPDATES / UPDATE SPV3.4 to sync files, or BACK.\n%s",
 			dst_short,
 			xbox_ok ? "READY" : "NOT INSTALLED",
 			xbox_ok ? "READY" : "NOT INSTALLED",
 			spv3_ok ? "READY" : "NOT INSTALLED", src_short,
+			upd_line,
 			lp_setup_ui.plan.error_message[0] ? lp_setup_ui.plan.error_message : lp_setup_ui.status_note);
 	}
 	mods_wide_text(buf, wide, NUMBEROF(wide));
@@ -13129,6 +13337,10 @@ boolean pc_menu_event_function_invoke(
 		else if (!strcmp(name, "port setup back"))
 		{
 			return lp_setup_back(widget, widget_deleted);
+		}
+		else if (!strcmp(name, "port setup spv3 update"))
+		{
+			return lp_setup_spv3_update();
 		}
 		return TRUE;
 	}
