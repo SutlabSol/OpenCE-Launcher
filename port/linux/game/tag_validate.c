@@ -213,8 +213,10 @@ static struct
 	struct tag_validate_file_range file_ranges[MAXIMUM_TAG_VALIDATE_FILE_RANGES];
 	short file_range_count;
 	boolean custom_edition;
+	boolean local_placements;
 	char map_name[64];
 	long corrections;
+	long refused_group;
 } tag_validate_globals;
 
 /* a bit for each byte of the active tag cache (allocated dynamically so
@@ -658,7 +660,9 @@ static void validate_block_extent(
 		maximum = 4;
 	}
 	if (maximum > 0 && block->count > maximum &&
-		!(tag_validate_globals.custom_edition && TEST_FLAG(field->flags, _tag_schema_tool_maximum_bit)))
+		!(tag_validate_globals.custom_edition && TEST_FLAG(field->flags, _tag_schema_tool_maximum_bit)) &&
+		!(tag_validate_globals.local_placements && TEST_FLAG(field->flags, _tag_schema_local_placement_bit) &&
+			block->count <= SHORT_MAX))
 	{
 		tag_validate_correct(validation, "has %ld elements, more than the game's %ld: cut to %ld",
 			block->count, maximum, maximum);
@@ -965,8 +969,11 @@ static void validate_fields(
 					validate_data_extent(validation, (struct tag_data *)address, field);
 				break;
 
+			case _tag_schema_custom_edition_prepare:
 			case _tag_schema_check:
-				if (validation->pass == _pass_checks && !field->check(validation, base))
+				if ((field->type == _tag_schema_check ? validation->pass == _pass_checks :
+					tag_validate_globals.custom_edition && validation->pass == _pass_values) &&
+					!field->check(validation, base))
 				{
 					if (!validation->refused)
 						tag_validate_refuse(validation, "failed its check");
@@ -1665,6 +1672,7 @@ static boolean validate_tag_table(
 				}
 				if (size > shared_size && !claim((byte *)instance->base_address + shared_size, size - shared_size))
 				{
+					tag_validate_globals.refused_group = instance->group_tag;
 					tag_validate_refuse(validation, "has its data at %08lx, outside the tags or overlapping another's",
 						(unsigned long)instance->base_address);
 					break;
@@ -1674,6 +1682,8 @@ static boolean validate_tag_table(
 				shared->base_address = NULL;
 				continue;
 			}
+			if (tag_validate_globals.custom_edition)
+				tag_validate_globals.refused_group = instance->group_tag;
 			tag_validate_refuse(validation, "has its data at %08lx, outside the tags or overlapping another's",
 				(unsigned long)instance->base_address);
 			break;
@@ -1810,6 +1820,7 @@ boolean tag_validate_custom_edition_tags(
 	unsigned long tag_cache_size,
 	struct tag_validate_file_range const *file_ranges,
 	short file_range_count,
+	boolean local,
 	char const *map_name)
 {
 	struct tag_validate_custom_edition_header *header = tag_header;
@@ -1823,6 +1834,7 @@ boolean tag_validate_custom_edition_tags(
 		ok = FALSE;
 		goto out;
 	}
+	tag_validate_globals.local_placements = local;
 	for (range_index = 0; range_index < file_range_count && range_index < MAXIMUM_TAG_VALIDATE_FILE_RANGES; range_index++)
 		tag_validate_globals.file_ranges[range_index] = file_ranges[range_index];
 	tag_validate_globals.file_range_count = range_index;
@@ -1909,6 +1921,12 @@ boolean tag_validate_structure_bsp(
 	return !validation.refused;
 }
 
+long tag_validate_refused_group(
+	void)
+{
+	return tag_validate_globals.refused_group;
+}
+
 long tag_validate_corrections(
 	void)
 {
@@ -1986,6 +2004,13 @@ void tag_validate_refuse(
 		return;
 	}
 
+	if (!validation->refused && tag_validate_globals.custom_edition && validation->depth)
+	{
+		struct tag_validate_instance *instance = instance_get(validation->tag_index);
+
+		if (instance)
+			tag_validate_globals.refused_group = instance->group_tag;
+	}
 	validation->refused = TRUE;
 	va_start(arguments, format);
 	validation_message(validation, "cannot be played", format, arguments);

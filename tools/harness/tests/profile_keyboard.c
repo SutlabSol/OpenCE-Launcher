@@ -8,6 +8,8 @@ typedef short SHORT;
 typedef struct { short y0, x0, y1, x1; } rectangle2d;
 #include "config.inc"
 static int navigation = TRUE;
+static int xbox_style;
+#define menu_xbox_prompts() xbox_style
 #define NUMBEROF(a) (sizeof(a) / sizeof((a)[0]))
 #define menu_join_controller(player) (navigation ? 0 : NONE)
 #define set_rectangle2d(r,l,t,h,b) (*(r)=(rectangle2d){(t),(l),(b),(h)})
@@ -16,7 +18,9 @@ struct platform_input_state { unsigned char keys[TEST_SCANCODE_COUNT], mouse_but
 #define SDL_SCANCODE_COUNT TEST_SCANCODE_COUNT
 #define console_is_active() FALSE
 #define network_chat_typing() FALSE
-static boolean choosing_map;
+static boolean choosing_map, community, dialog;
+#define menu_community_dialog() dialog
+#define ui_widget_community_maps_active() community
 #define ui_widget_map_selection_active() choosing_map
 #define platform_screen_keyboard(show, password) ((void)0)
 typedef struct { unsigned short wButtons; BYTE bAnalogButtons[8]; SHORT sThumbLX, sThumbLY; } XINPUT_GAMEPAD;
@@ -130,7 +134,20 @@ int main(int argc, char **argv)
             "Select finished instead of pressing the focused key");
         CHECK(virtual_keyboard_click(580, 427, NULL) && !virtual_keyboard_globals.active, "Back missed");
         launch(name, caption);
+        xbox_style = TRUE;
+        CHECK(virtual_keyboard_click(190, 427, NULL) && virtual_keyboard_globals.shift_active,
+            "Xbox Shift shortcut missed");
+        CHECK(virtual_keyboard_click(480, 367, NULL), "Xbox left bumper missed");
+        CHECK(virtual_keyboard_click(580, 427, NULL) && virtual_keyboard_globals.active,
+            "Xbox Select did not press the focused key");
+        CHECK(virtual_keyboard_click(440, 427, NULL) && !virtual_keyboard_globals.active,
+            "Xbox Back missed");
+        launch(name, caption);
         navigation = FALSE;
+        CHECK(virtual_keyboard_click(445, 427, NULL) && !virtual_keyboard_globals.active &&
+            !virtual_keyboard_globals.last_exit_saved_text, "Xbox keyboard Back did not cancel");
+        launch(name, caption);
+        xbox_style = FALSE;
         CHECK(virtual_keyboard_target_rectangles(keys, 64) == NUMBER_OF_VIRTUAL_KEYS + 2,
             "hidden shortcuts still active");
         CHECK(virtual_keyboard_click(120, 277, NULL) && virtual_keyboard_globals.caps_active,
@@ -199,7 +216,28 @@ int main(int argc, char **argv)
             input.keys[keys[i]] = 0;
             memset(&pad, 0, sizeof(pad));
         }
-        choosing_map = FALSE;
+        input.keys[SDL_SCANCODE_SLASH] = input.keys[SDL_SCANCODE_D] = input.keys[SDL_SCANCODE_F] = 1;
+        keyboard_gamepad(&input, &pad);
+        CHECK(!pad.bAnalogButtons[XINPUT_GAMEPAD_X] && !pad.bAnalogButtons[XINPUT_GAMEPAD_Y] &&
+            !pad.wButtons && pad.sThumbLX, "Community Maps shortcut outside the browser");
+        memset(&pad, 0, sizeof(pad));
+        community = TRUE;
+        keyboard_gamepad(&input, &pad);
+        CHECK(pad.bAnalogButtons[XINPUT_GAMEPAD_X] && pad.bAnalogButtons[XINPUT_GAMEPAD_Y] &&
+            (pad.wButtons & XINPUT_GAMEPAD_START) && !pad.sThumbLX, "browser shortcuts");
+        memset(&pad, 0, sizeof(pad));
+        dialog = TRUE;
+        keyboard_gamepad(&input, &pad);
+        CHECK(!pad.bAnalogButtons[XINPUT_GAMEPAD_X] && !pad.bAnalogButtons[XINPUT_GAMEPAD_Y] &&
+            !pad.wButtons && !pad.sThumbLX, "shortcut confirmed or moved a dialog");
+        dialog = FALSE;
+        platform_text_field(TRUE, FALSE);
+        keyboard_gamepad(&input, &pad);
+        CHECK(!pad.bAnalogButtons[XINPUT_GAMEPAD_X] && !pad.bAnalogButtons[XINPUT_GAMEPAD_Y] &&
+            !pad.wButtons && !pad.sThumbLX, "typing a query activated a shortcut");
+        platform_text_field(FALSE, FALSE);
+        choosing_map = community = FALSE;
+        memset(&input, 0, sizeof(input));
         input.keys[SDL_SCANCODE_E] = 1;
         keyboard_gamepad(&input, &pad);
         CHECK(pad.bAnalogButtons[XINPUT_GAMEPAD_X] && !pad.bAnalogButtons[XINPUT_GAMEPAD_BLACK],

@@ -73,6 +73,13 @@ static char const *resource_map_type_describe(enum resource_map_type type)
 	}
 }
 
+static int steam_workshop_custom_edition_resource(char const *name, void *stream)
+{
+	(void)name;
+	(void)stream;
+	return 0;
+}
+
 #include "under_test.inc"
 
 int main(int argc, char **argv)

@@ -264,6 +264,10 @@ enum
 	/* (alive) the host has the unit where the client's own prediction had
 	it at the tick in predicted_time */
 	_distributed_unit_predicted_bit,
+	/* (dead) killed by a biped that is no player's, an actor: in the place of
+	a living player's shields. An older build ignores it, and says that they
+	died. */
+	_distributed_unit_killed_by_biped_bit = 4,
 };
 
 /* struct distributed_unit_state unit flags */
@@ -579,6 +583,7 @@ static struct distributed_death
 	short killing_player_index;
 	boolean friendly_fire;
 	boolean killed_by_vehicle;
+	boolean killed_by_biped;
 	/* a client: when the host's states first said the player's living unit
 	here was dead (NONE: not), to wait for the killing blow
 	(DEATH_BLOW_WAIT_TICKS) */
@@ -1989,6 +1994,7 @@ static void distributed_state_from_player(
 			state->killing_player_index = (byte)death->killing_player_index;
 		SET_FLAG(state->flags, _distributed_unit_friendly_fire_bit, death->friendly_fire);
 		SET_FLAG(state->flags, _distributed_unit_killed_by_vehicle_bit, death->killed_by_vehicle);
+		SET_FLAG(state->flags, _distributed_unit_killed_by_biped_bit, death->killed_by_biped);
 	}
 }
 
@@ -3803,6 +3809,7 @@ static void distributed_handle_unit_state(
 			state->killing_player_index : NONE;
 		death->friendly_fire = TEST_FLAG(state->flags, _distributed_unit_friendly_fire_bit);
 		death->killed_by_vehicle = TEST_FLAG(state->flags, _distributed_unit_killed_by_vehicle_bit);
+		death->killed_by_biped = !alive && TEST_FLAG(state->flags, _distributed_unit_killed_by_biped_bit);
 	}
 	unit_index = distributed_living_unit(player);
 	if (!alive)
@@ -4560,6 +4567,8 @@ void network_distributed_player_killed(
 		death->friendly_fire = *friendly_fire;
 		death->killed_by_vehicle = *killing_player_index == NONE && killing_object &&
 			killing_object->object.type == _object_type_vehicle;
+		death->killed_by_biped = *killing_player_index == NONE && killing_object &&
+			killing_object->object.type == _object_type_biped;
 		distributed_statistics_due = TRUE;
 		server_event_player_killed(*killing_player_index, *killing_object_index, dead_player_index, *friendly_fire);
 	}
@@ -4585,13 +4594,28 @@ void network_distributed_player_killed(
 	}
 }
 
+/* (a client) whether the host says that a biped no player's, an actor,
+killed this player: this machine may not have the one that did it */
+boolean network_distributed_player_killed_by_biped(
+	long dead_player_index)
+{
+	short dead_absolute_index = (short)DATUM_INDEX_TO_ABSOLUTE_INDEX(dead_player_index);
+
+	return game_connection() == _game_connection_network_client &&
+		dead_absolute_index >= 0 && dead_absolute_index < MAXIMUM_TRACKED_PLAYERS &&
+		distributed_deaths[dead_absolute_index].valid &&
+		distributed_deaths[dead_absolute_index].killing_player_index == NONE &&
+		distributed_deaths[dead_absolute_index].killed_by_biped;
+}
+
 /* (a client) the host's word on how a player died, with the damage that
 killed them (network_damage.c), before this machine's copy dies */
 void distributed_set_death(
 	short dead_player_index,
 	byte killing_player_index,
 	boolean friendly_fire,
-	boolean killed_by_vehicle)
+	boolean killed_by_vehicle,
+	boolean killed_by_biped)
 {
 	struct distributed_death *death;
 
@@ -4602,6 +4626,7 @@ void distributed_set_death(
 	death->killing_player_index = killing_player_index != NO_PLAYER ? killing_player_index : NONE;
 	death->friendly_fire = friendly_fire;
 	death->killed_by_vehicle = killed_by_vehicle;
+	death->killed_by_biped = killed_by_biped;
 }
 
 /* (the host) how a player died, for the damage that killed them */
@@ -4609,7 +4634,8 @@ boolean distributed_get_death(
 	short dead_player_index,
 	byte *killing_player_index,
 	boolean *friendly_fire,
-	boolean *killed_by_vehicle)
+	boolean *killed_by_vehicle,
+	boolean *killed_by_biped)
 {
 	struct distributed_death const *death;
 
@@ -4619,6 +4645,7 @@ boolean distributed_get_death(
 	*killing_player_index = death->killing_player_index != NONE ? (byte)death->killing_player_index : NO_PLAYER;
 	*friendly_fire = death->friendly_fire;
 	*killed_by_vehicle = death->killed_by_vehicle;
+	*killed_by_biped = death->killed_by_biped;
 	return death->valid;
 }
 
@@ -6200,7 +6227,7 @@ void network_distributed_handle_message(
 	csmemcpy(&header, message, sizeof(header));
 	/* MCC messages never execute in an ordinary OpenCE session, except:
 	   - _distributed_message_mcc_grenades (97) when OpenSauce 4-grenade SPV3 maps are loaded
-	   - _distributed_message_spv3_coop (113) / _request (114) strictly on SPV3 maps */
+	   - _distributed_message_spv3_coop (115) / _request (116) strictly on SPV3 maps */
 	if (header.type == _distributed_message_spv3_coop ||
 		header.type == _distributed_message_spv3_coop_request)
 	{

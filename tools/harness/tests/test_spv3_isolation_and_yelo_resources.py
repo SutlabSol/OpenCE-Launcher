@@ -39,10 +39,14 @@ def test_spv3_isolation_and_yelo_resources_unit(case):
 
 def test_graceful_load_failure_and_menu_isolation_wiring():
     main_c = read("source/main/main.c")
-    assert "custom_edition_main_load_failed(options->map_name)" in main_c
+    assert "custom_edition_load_failed(options->map_name, FALSE)" in main_c
 
     ngm_c = read("source/networking/network_game_manager.c")
-    assert "custom_edition_main_network_load_failed(options.map_name)" in ngm_c
+    assert "custom_edition_load_failed(options.map_name, TRUE)" in ngm_c
+
+    ce_err_c = read("port/linux/game/custom_edition_errors.c")
+    assert "custom_edition_cache_last_error()" in ce_err_c
+    assert "launchpad_spv3_full_ui_active()" in ce_err_c
 
     mcc_main_c = read("port/linux/game/mcc_main.c")
     assert "custom_edition_main_load_failed" in mcc_main_c
@@ -52,7 +56,9 @@ def test_graceful_load_failure_and_menu_isolation_wiring():
     ce_c = read("port/linux/game/custom_edition_cache.c")
     assert "custom_edition_cache_last_error" in ce_c
     loc_fn = function(ce_c, "custom_edition_locale_open")
-    assert "SPV3_MAP_DIRECTORY" in loc_fn
+    assert "custom_edition_resource_map_open(" in loc_fn
+    res_path_fn = function(ce_c, "custom_edition_resource_map_file_path")
+    assert "SPV3_MAP_DIRECTORY" in res_path_fn
     load_read_fn = function(ce_c, "custom_edition_loading_read")
     assert "uint64_t offset" in load_read_fn
 

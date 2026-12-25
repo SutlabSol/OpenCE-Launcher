@@ -39,6 +39,7 @@ Called from the main loop every frame (main.c).
 #include "network_coop.h"
 #include "network_map_vote.h"
 #include "server_director.h"
+#include "custom_edition_maps.h"
 #include "mcc_server.h"
 #include "mcc_ui_network.h"
 #include "server_gametypes.h"
@@ -580,6 +581,9 @@ static boolean server_apply_entry(
 
 	if (!network_server)
 		return FALSE;
+	/* (the rotation can name a file added or moved since the last game) */
+	if (entry->map_kind == _server_map_custom)
+		custom_edition_maps_look_again();
 	csmemset(&variant, 0, sizeof(variant));
 	if (!strcmp(entry->gametype, "coop"))
 	{
@@ -681,6 +685,33 @@ static void server_advance(
 	if (server.current_is_interposed)
 		server.has_interposed = FALSE;
 	server.current_is_interposed = FALSE;
+}
+
+/* A map can pass discovery and fail after countdown. Rehosting must
+   advance past it, even when it was the rotation's only entry. */
+void server_director_map_refused(char const *name, char const *reason)
+{
+	long index = server.current_index;
+
+	server_log(_server_log_error, "game", "cannot load %s: %s", name, reason);
+	if (!server.current_set)
+		return;
+	if (_stricmp(name, server.current.level))
+	{
+		/* (map sharing can remove the file's hash suffix from the advertised name) */
+		struct network_game *game = server_game();
+
+		if (!game || _stricmp(name, game->map.name))
+			return;
+	}
+	if (index >= 0 && index < server.rotation.count && !server.current_is_interposed)
+		snprintf(server.rotation.entries[index].rejected, sizeof(server.rotation.entries[index].rejected),
+			"%s", reason);
+	server_advance();
+	server.current_set = FALSE;
+	server.entry_applied = FALSE;
+	if (!server_director_next())
+		server_director_quit(SERVER_EXIT_CONFIGURATION, "nothing to play");
 }
 
 /* ---------- ending a game */
@@ -2511,6 +2542,10 @@ void server_director_machine_load_timed_out(
 }
 
 #else
+
+void server_director_map_refused(char const *name, char const *reason)
+{
+}
 
 void server_update(boolean main_menu_loaded, real seconds)
 {

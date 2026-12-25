@@ -19,12 +19,78 @@ Custom Edition maps run when the `game.custom_edition` setting is on, as it
 is by default (`custom_edition = true` under `[game]` in `config.toml`, or
 `HALO_CUSTOM_EDITION`). Put the maps and Custom Edition's `bitmaps.map`,
 `sounds.map` and `loc.map` in the data root's `custom_maps` folder, beside
-its `maps` folder, which holds the game's own maps only; or set
-`paths.custom_edition` to a Halo Custom Edition install, whose `maps` folder
-(the Xbox drive `h:\`) is looked in after `custom_maps`.
+its `maps` folder, which holds the game's own maps only. You can also put
+maps one folder deep. Keep the shared resources at the top.
+
+```text
+custom_maps/
+    bitmaps.map
+    sounds.map
+    loc.map
+    timberland.map
+    Friday Night/
+        icefields.map
+        icefields.bmp
+        icefields.txt
+        deathisland.map
+```
+
+Open a bracketed folder in the Custom Edition list to see its maps. Back
+returns to the folder list. A folder appears in each category for which
+it has maps. Its preview comes from the first map in that category.
+Reopen the map list after moving files. Place optional pictures (`.bmp`)
+and descriptions (`.txt`) beside their map. The browser importer still
+stores individual Custom Edition maps at the top level.
+
+OpenCE looks for a map by filename, ignoring case. A loose file wins,
+then the first matching folder in alphabetical order, then the installed
+game's `maps` folder (the Xbox drive `h:\`). Keep distinct filenames for
+maps you want to select separately. A network game also checks the version.
+Folder names can be up to 63 bytes. OpenCE indexes up to 16,384 maps
+in folders per scan. It skips deeper folders, links
+and junctions. These rules also apply when `paths.custom_maps` points to
+a shared library.
+
+Downloads go to the top of `custom_maps`. If a folder already contains a
+different version, the download keeps its hash suffix. The root
+`downloaded_maps.txt` still applies after you move a download into a
+folder, so its scripts keep their restrictions. When OpenCE restores a
+download's original name, it records that name before moving the file.
+If the list cannot be updated, the download keeps its suffix.
+
+Windows and Linux look for an installation by default, including when
+`game.custom_edition_discovery` is missing from `config.toml`. An existing
+`false` value keeps discovery off. Set `custom_edition_discovery = true`
+under `[game]` and restart OpenCE to turn it back on. Windows checks
+the registered installation, then `Microsoft Games\Halo Custom Edition`
+under Program Files. Linux checks `drive_c` in `$WINEPREFIX` and then
+`$HOME/.wine`, under both `Program Files (x86)` and `Program Files`.
+Discovery requires `haloce.exe` and a `maps` directory.
+
+If OpenCE finds no Custom Edition installation, it checks Steam libraries
+for MCC's `halo1/maps/custom_edition` folder. It uses the first folder
+containing all three resource files, so it never assembles a set from
+different MCC installations. Each file in `custom_maps` still takes
+precedence. OpenCE reads only `bitmaps.map`, `sounds.map` and `loc.map`
+from MCC, including `loc.map` for menu text. It never lists levels from
+that folder. When playing a Custom Edition map, hosts and seeding
+players can share the files that map needs from this set. Downloads go
+to `custom_maps`. MCC package sharing still excludes base resources.
+
+Set `paths.steam` to check a particular Steam folder or library first.
+This lookup follows `game.custom_edition_discovery` even when Workshop
+maps are disabled. Restart OpenCE after installing the resources.
+
+To choose a specific installation, set `custom_edition` in the existing
+`[paths]` section to the directory containing `maps`, for example
+`custom_edition = 'D:\Games\Halo Custom Edition'`. This works with a
+maps-only installation and takes precedence even if discovery is off.
+If that directory has no `maps` folder, OpenCE logs the problem and uses
+only `custom_maps`. Leave the path empty and switch discovery off to use
+only `custom_maps` by choice.
 
 A Custom Edition map's level name is `custom_maps\<name>`
-(`custom_edition_cache.h`, `CUSTOM_EDITION_LEVEL_NAME_PREFIX`), which none
+(`custom_edition_folders.h`, `CUSTOM_EDITION_LEVEL_NAME_PREFIX`), which none
 of the game's own levels has: only such a name is loaded from the Custom
 Edition folders, and never from `maps`. So a map named as one of the game's
 own levels (CMT's `a30.map`, Custom Edition's `bloodgulch.map`) is played as
@@ -56,22 +122,15 @@ which.
 
 ### In the menus
 
-The map lists (New Game's, and the Map screen of Create Game's INTERNET and
-LAN and of split screen) have four kinds in their first row's chooser:
-SINGLEPLAYER (the campaign's levels), MULTIPLAYER (the Xbox's maps), and
-CUSTOM SINGLEPLAYER and CUSTOM MULTIPLAYER, the Custom Edition maps of the
-custom maps folders by the scenario type their files give (solo or
-multiplayer). A map is played as its kind says
-(`port/linux/game/menu_functions.c`):
+Choose CUSTOM EDITION in LOAD LEVEL for solo missions. When hosting a
+network game, choose CAMPAIGN or MULTIPLAYER in SELECT MAP. The scenario
+type in the map file determines which list it joins. Folders only change
+how the maps are shown. For example, `Friday Night/icefields.map` and
+`icefields.map` both use `custom_maps\icefields` in games and rotations.
 
-- **New Game**: a CUSTOM SINGLEPLAYER map is played as the campaign's
-  levels are, at the difficulty chosen next (alone, or with split screen
-  co-op's two players); a CUSTOM MULTIPLAYER map is walked around alone, as
-  MULTIPLAYER's are.
-- **The Map screen**: a CUSTOM SINGLEPLAYER map lists the difficulties and
-  is hosted as a network co-op game (Server Setup, then the lobby), as the
-  campaign's levels are; a CUSTOM MULTIPLAYER map goes on to the gametypes,
-  as MULTIPLAYER's do. Split screen hosts only the multiplayer kinds.
+Choose a campaign map to pick a difficulty. In network co-op, Server
+Setup follows. Choose a multiplayer map to pick a gametype. Split screen
+offers multiplayer maps on this screen.
 
 The Xbox menus' multiplayer level list offers the Custom Edition multiplayer
 maps after the thirteen Xbox levels. The pregame lobby shows a Custom
@@ -105,9 +164,15 @@ versions of this port do (`levels\test\<name>\<name>`) and the file is in
 error's text is wrapped to its dialog, in the menus' smaller font when it
 would not fit; `debug.txt` has the details.
 
-A Custom Edition campaign map has no next level: winning it ends the game
-as the campaign's last level does (alone) or plays it again (network
-co-op), and it is not the campaign's saved game. A campaign whose scripts
+If the loader cannot prepare a Custom Edition map or its first BSP, the
+game returns to the menu. The dialog names the map and gives the first
+reason. Check `debug.txt` for the failing tag, offset or conversion. A
+network game queues the return until the current message has finished.
+A dedicated server logs the refusal and skips that rotation entry.
+
+Winning a standalone Custom Edition campaign map returns to the menu
+without starting the Xbox credits (alone) or plays it again (network
+co-op). It is not the campaign's saved game. A campaign whose scripts
 name the next level with `map_name` (`(map_name "c20")`) moves on to it:
 the level ends as a won one does, and the next is that Custom Edition
 campaign map (`custom_maps\c20`), alone or for every machine of a network
@@ -203,13 +268,16 @@ Loading, step by step (`custom_edition_cache_load`):
    lightmap vertices (20 bytes) within the BSP and of the size their counts
    give, at most 64000 of each (the game's limit, to which the validator
    cuts a material's counts), lightmap vertices exactly when the lightmap
-   has a bitmap, and every normal, binormal, tangent and incident radiosity
-   within ±1.005 (the game's vertex compressor asserts on anything further
-   out).
+   has a bitmap, and normal and incident radiosity components within
+   ±1.005. Tangents and binormals outside that range require a checked
+   triangle list for reconstruction before compression.
 5. The header checksum is computed as OpenSauce computes it, before anything
    changes the tag data; a mismatch is reported, not refused.
 6. The tags held by resource maps are read into the tag cache after the tag
-   data, below the lowest structure BSP, and their pointers relocated. A
+   data, below the lowest structure BSP, and their pointers relocated.
+   Exact resource keys take precedence. Only a unique match may differ
+   in ASCII case or slash direction. Indexed references must still name
+   the given slot. A
    sound's header in the map lacks its sample rate, encoding, compression
    and longest permutation length; they are taken from the header's copy in
    `sounds.map` ([Evidence](#observed-not-stated-by-the-sources-established-on-the-sample-maps)).
@@ -326,7 +394,10 @@ changed:
   parts are repacked in place), its vertices are compressed from the map's
   model data by the game's own `rasterizer_geometry_compress_vertices`, its
   node indices made the model's when its model's parts have local nodes, and
-  its strip copied unchanged; the game's own `rasterizer_vertex_buffer_new`
+  its strip copied unchanged unless a separate final strip names only
+  missing vertices. As for MCC, a repeated pair on each side of the join
+  and consecutive missing indices starting at the vertex count must
+  identify that tail. The game's own `rasterizer_vertex_buffer_new`
   and `rasterizer_triangle_buffer_new` make its buffers, and the tags become
   `mode` tags. Before any of that, every index a part holds is checked
   against what it names (shaders, nodes, parts, vertices). This build's
@@ -334,6 +405,14 @@ changed:
   part's own nodes at a time: a model of more whose parts have no local
   nodes is given them, each part the nodes its vertices name, and is refused
   only when a part's vertices name more than a part holds.
+- **Tangent frames.** For a model strip or BSP material with unusable
+  tangent or binormal components, the loader derives replacement frames
+  from positions, texture coordinates and normals on a working copy.
+  A collapsed texture mapping uses a perpendicular to the normal.
+  Good frames stay intact. Unusable source geometry fails the load.
+- **Reflections.** A model or environment shader with no cube in its
+  reflection bitmap uses the rasterizer's default cube. A mixed set
+  keeps its original permutations.
 - **Structure BSPs.** When the game loads a BSP, every material's vertices
   are compressed the same way (environment and lightmap vertices), and the
   material gets buffers and the compressed vertices the game reads for
@@ -467,6 +546,24 @@ from an Xbox map:
   the game takes them as models;
 - a structure BSP's material vertices are uncompressed, and are checked
   against its uncompressed vertex data.
+
+In a collision model, two surfaces can point to each other's edges.
+Before correcting indices, the validator checks both complete rings,
+their winding, planes and direct BSP references. It swaps start edges or
+edge owners only if exactly one interpretation fits. All the ordinary
+collision checks still run.
+
+In a local game a disconnected animation tree can use a single matching
+model's hierarchy if node names, order and surviving links agree. Biped
+placements beyond the Xbox editing kit's limit are kept up to the short
+index limit. Network games and recordings retain the previous hierarchy
+and placement rules for compatibility. A script name whose placement
+has been cleared resolves to none.
+
+A jet with velocity and spread but no rotates-up switch gets a private
+copy with the switch off. Missing explosion intensity or other required
+constants refuse the load. An unknown raw sample rate silences that sound.
+Vorbis carries its own rate.
 
 Only after the validator has passed the tags are the scripts given this
 build's function and global indices, the bitmaps checked for the texture

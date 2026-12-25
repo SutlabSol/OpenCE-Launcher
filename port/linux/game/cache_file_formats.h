@@ -212,6 +212,7 @@ struct custom_edition_load_report
 	a file offset or runtime address as the status describes */
 	int32_t problem_tag_index;
 	uint32_t problem_location;
+	enum resource_map_type problem_resource;
 
 	uint32_t tag_cache_bytes;
 	int32_t tag_count;
@@ -246,7 +247,7 @@ struct custom_edition_load_report
 	int32_t script_syntax_moved;
 };
 typedef char cache_file_identity_size_check[sizeof(struct cache_file_identity) == 144 ? 1 : -1];
-typedef char custom_edition_load_report_size_check[sizeof(struct custom_edition_load_report) == 256 ? 1 : -1];
+typedef char custom_edition_load_report_size_check[sizeof(struct custom_edition_load_report) == 264 ? 1 : -1];
 
 /* Where Halo PC keeps what a texture holds in other channels than this
 build reads it from (docs/custom_edition_caches.md). The renderer samples a
@@ -321,6 +322,8 @@ struct custom_edition_conversion_report
 	/* model and animation graph node links cut because they looped back or
 	pointed past the nodes */
 	int32_t node_links_cut;
+	/* incomplete hierarchies recovered from an object's own model */
+	int32_t animation_graphs_restored;
 	/* sounds in a compression this build cannot decode (Ogg Vorbis), made
 	unplayable */
 	int32_t sounds_undecodable;
@@ -416,6 +419,11 @@ enum cache_file_status custom_edition_cache_load(
 	uint32_t tag_cache_bytes,
 	struct custom_edition_load_report *report);
 
+/* A protected cache can reveal a model only after the initial range checks. */
+int custom_edition_model_part_valid(
+	uint8_t const *part,
+	struct custom_edition_load_report const *report);
+
 /* Gives the tags of a tag cache custom_edition_cache_load filled
 (`loaded_bytes` of it in use) this build's layouts and values where only
 their bytes need to change: every shader's type as this build numbers them,
@@ -430,6 +438,7 @@ enum cache_file_status custom_edition_cache_convert(
 	uint8_t *tag_cache,
 	uint32_t loaded_bytes,
 	char const *map_name,
+	int restore_animation_graphs,
 	struct custom_edition_conversion_report *report,
 	void (*progress)(int32_t done, int32_t total));
 

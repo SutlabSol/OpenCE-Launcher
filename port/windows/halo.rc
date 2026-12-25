@@ -21,7 +21,7 @@ BEGIN
 		BLOCK "040904B0"
 		BEGIN
 			VALUE "CompanyName", "OpenCE (Open Community Edition)"
-			VALUE "FileDescription", "OpenCE Launcher (SPV3.4 v3.6.1)"
+			VALUE "FileDescription", "OpenCE Launcher (SPV3.4 v3.6.2)"
 			VALUE "FileVersion", "@VERSION@"
 			VALUE "InternalName", "@EXECUTABLE@"
 			VALUE "LegalCopyright", "OpenCE contributors. AGPL-3.0-or-later."

@@ -287,8 +287,8 @@ def test_spv3_lumoria_thermal_ssr_rain_skulls_coop_and_version():
     assert "updater_is_available()" in function(menu_funcs_c, "launchpad_ui_update")
     assert "updater_is_available()" in read("port/linux/src/launchpad_pre.c")
 
-    # SemVer 3.6.1 synchronized across all manifests
-    assert "3.6.1" in read("README.md")
-    assert "v3.6.1" in read("port/windows/halo.rc")
-    assert "3,6,1," in read("tools/windows_build.py")
-    assert '"3.6.1"' in read("port/android/app/build.gradle")
+    # SemVer 3.6.2 synchronized across all manifests
+    assert "3.6.2" in read("README.md")
+    assert "v3.6.2" in read("port/windows/halo.rc")
+    assert "3,6,2," in read("tools/windows_build.py")
+    assert '"3.6.2"' in read("port/android/app/build.gradle")

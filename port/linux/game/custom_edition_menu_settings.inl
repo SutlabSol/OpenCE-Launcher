@@ -670,7 +670,7 @@ int platform_display_resolutions(long *widths, long *heights, int maximum);
 int platform_window_sizes(long *widths, long *heights, int maximum);
 
 #define VIDEO_MAX 64
-#define VIDEO_CHOICES 69
+#define VIDEO_CHOICES 66
 #define VIDEO_ROW_PITCH 26
 enum
 {
@@ -690,9 +690,9 @@ enum
 enum
 {
 	V_MODE, V_RESOLUTION, V_WINDOW, V_SCALING, V_VSYNC, V_FPS, V_SMOOTH, V_MENUS, V_MENU_STYLE, V_THUMBNAIL_STYLE,
-	V_SHOW_FPS, V_HUD, V_TEXT, V_WIDE, V_AA, V_TEXFILTER, V_SHADOW, V_PPL, V_MODEL, V_DRAW,
-	V_FOV, V_RETICLE, V_VMFOV, V_VIEWMODELS, V_PASSENGER, V_ARMSHIELD, V_LEGS, V_SHIELDCOLOR,
-	V_OVERSHIELD, V_GLOW, V_GLOWINT, V_HDR, V_HDRDISPLAY, V_TONE, V_PAPER, V_PEAK,
+	V_SHOW_FPS, V_HUD, V_TEXT, V_WIDE, V_AA, V_TEXFILTER, V_SHADOW, V_PPL, V_MODEL, V_DRAW, V_DITHER,
+	V_FOV, V_RETICLE, V_VMFOV, V_VIEWMODELS, V_PASSENGER, V_ARMSHIELD, V_SHIELDLOOK, V_LEGS,
+	V_OVERSHIELD, V_GLOW, V_GLOWINT, V_DEPTH,
 	V_SPV3_PRESET, V_SPV3_POST, V_SPV3_BLOOM, V_SPV3_MXAO, V_SPV3_DOF, V_SPV3_MBLUR,
 	V_SPV3_VOLUMETRIC, V_SPV3_SSR, V_SPV3_FLARE, V_SPV3_VISOR,
 	V_SPV3_ADAPTIVE_HDR, V_SPV3_DEBAND, V_SPV3_DIRT, V_SPV3_SHARPEN,
@@ -722,7 +722,7 @@ static struct settings_row const video_rows[VIDEO_CHOICES] =
 	{ "display.menus", L"MAIN MENU:",
 		L"Choose the PC or Xbox menus for the next\r\nreturn to the main menu.", VIDEO_INTERFACE },
 	{ "display.map_selection_layout", L"MENU STYLE:",
-		L"Default lists names. Modern adds thumbnails to\r\nlevel, map and gametype lists.", VIDEO_INTERFACE },
+		L"Default lists names. Modern adds thumbnails.\r\nXbox shows three cards side by side.", VIDEO_INTERFACE },
 	{ "display.map_thumbnail_style", L"THUMBNAIL STYLE:",
 		L"Default fills the panel. Original centres a smaller\r\npicture with a border.", VIDEO_INTERFACE },
 	{ "display.show_fps", L"SHOW FRAMES:",
@@ -745,6 +745,8 @@ static struct settings_row const video_rows[VIDEO_CHOICES] =
 		L"Stock picks models' detail by the Xbox's 480 lines;\r\nnative by this display's; highest, always the best.", VIDEO_GRAPHICS },
 	{ "display.draw_distance", L"DRAW DISTANCE:",
 		L"How far the level is drawn, in world units:\r\nDefault 1024 as stock, Medium 2048, High 4096.", VIDEO_GRAPHICS },
+	{ "display.dithering", L"DITHERING:",
+		L"Hides the steps in skies, fog and glows in a\r\nfine grain. For any display.", VIDEO_GRAPHICS },
 	{ "display.fov", L"FOV:",
 		L"On foot, horizontal at 16:9, in degrees.\r\nDefault keeps the stock view.", VIDEO_VIEW },
 	{ "display.reticle_scale", L"RETICLE:",
@@ -757,26 +759,18 @@ static struct settings_row const video_rows[VIDEO_CHOICES] =
 		L"Third-person Warthog and Scorpion passengers in\r\nthe campaign and co-op. Weapon zoom is disabled.", VIDEO_VIEW },
 	{ "display.viewmodel_shield", L"ARM SHIELDS:",
 		L"The energy shield's flare on your first-person\r\narms too, as on your body.", VIDEO_EFFECTS },
+	{ "display.shield_look", L"SHIELD LOOK:",
+		L"Enhanced adds arcs and a recharge flare to\r\nstock shields. Custom shields keep their look.", VIDEO_EFFECTS },
 	{ "display.first_person_legs", L"LEGS:",
 		L"Your legs in first person, seen looking down,\r\nmoving as you run. Your body as others see it.", VIDEO_EFFECTS },
-	{ "display.shield_color", L"SHIELD COLOR:",
-		L"Your shield's flare in an armor color, whatever\r\nyour armor. Only you see it. Default: its own.", VIDEO_EFFECTS },
 	{ "display.overshield_effect", L"OVERSHIELD:",
 		L"The overshield rises up the body and stays lit,\r\nin its own color. Online: the host's choice.", VIDEO_EFFECTS },
 	{ "display.shield_glow", L"SHIELD GLOW:",
 		L"Shields light their surroundings as they flare.\r\nOnline: the host's choice.", VIDEO_EFFECTS },
 	{ "display.shield_glow_intensity", L"GLOW INTENSITY:",
 		L"Light Show: three times as far, at full from a\r\nthird of the flare. Online: the host's choice.", VIDEO_EFFECTS },
-	{ "display.hdr", L"HDR:",
-		L"Let explosions, plasma and the sun shine brighter\r\nthan white, then fit them to the screen.", VIDEO_DISPLAY },
-	{ "display.hdr_output", L"HDR DISPLAY:",
-		L"On an HDR display (Windows HDR on), show that\r\nlight truly brighter. From the next start.", VIDEO_DISPLAY },
-	{ "display.hdr_tone_mapping", L"TONE CURVE:",
-		L"GT7: bright light turns white, as on film. Neutral:\r\nas drawn. ACES: more contrast. Reinhard: softer.", VIDEO_DISPLAY },
-	{ "display.hdr_paper_white", L"PAPER WHITE:",
-		L"With HDR Display, how bright white is, in nits.\r\nAuto: Windows' SDR content brightness.", VIDEO_DISPLAY },
-	{ "display.hdr_peak_brightness", L"PEAK BRIGHTNESS:",
-		L"With HDR Display, your display's brightest, in\r\nnits. Auto: Windows' HDR calibration.", VIDEO_DISPLAY },
+	{ "display.color_depth", L"COLOR DEPTH:",
+		L"10-bit draws smoother skies, fog and glows on a\r\n10-bit display. From the next start.", VIDEO_DISPLAY },
 	{ "spv3.preset", L"QUALITY PRESET:",
 		L"Applies an overall SPV3 graphics tier\r\n(Very Low to Ultra) or Custom.", VIDEO_SPV3_GRAPHICS },
 	{ "spv3.post_processing", L"POST-PROCESSING:",
@@ -851,7 +845,7 @@ static wchar_t const *const video_entry_labels[VIDEO_ENTRIES] =
 	  L"SPV3 GRAPHICS:", L"COLOR & ADVANCED:", L"RAGDOLL PHYSICS:" };
 static wchar_t const *const video_entry_helps[VIDEO_ENTRIES] =
 {
-	L"Resolution, V-Sync, frame rate, Smooth Motion\r\nand HDR. Step left or right to open.",
+	L"Resolution, V-Sync, frame rate and Smooth Motion.\r\nStep left or right to open.",
 	L"Model detail, draw distance and lighting.\r\nStep left or right to open.",
 	L"Main menu, HUD, text and loading screens.\r\nStep left or right to open.",
 	L"Field of view, reticle and passenger camera.\r\nStep left or right to open.",
@@ -988,12 +982,9 @@ static void video_draw_distance_choices(struct video_choice *choice)
 static void video_choices_read(void)
 {
 	static char const on_off[] = "OFF:false;ON:true";
-	static char const colors[] = "DEFAULT:default;WHITE:white;BLACK:black;RED:red;BLUE:blue;GRAY:gray;"
-		"YELLOW:yellow;GREEN:green;PINK:pink;PURPLE:purple;CYAN:cyan;COBALT:cobalt;ORANGE:orange;TEAL:teal;"
-		"SAGE:sage;BROWN:brown;TAN:tan;MAROON:maroon;SALMON:salmon";
 	long widths[VIDEO_MAX], heights[VIDEO_MAX];
 	int sizes;
-	long degrees, nits;
+	long degrees;
 
 	memset(video_choices, 0, sizeof(video_choices));
 	video_choice_list(&video_choices[V_MODE], "FULLSCREEN:fullscreen;BORDERLESS:borderless;WINDOWED:windowed");
@@ -1009,7 +1000,7 @@ static void video_choices_read(void)
 	video_choice_list(&video_choices[V_FPS], "AUTO:0;30:30;60:60;120:120;144:144;165:165;240:240;NONE:-1");
 	video_choice_list(&video_choices[V_SMOOTH], "ON:true;OFF:false");
 	video_choice_list(&video_choices[V_MENUS], "PC:pc;XBOX:xbox");
-	video_choice_list(&video_choices[V_MENU_STYLE], "DEFAULT:original;MODERN:filmstrip");
+	video_choice_list(&video_choices[V_MENU_STYLE], "DEFAULT:original;MODERN:filmstrip;XBOX:xbox");
 	video_choice_list(&video_choices[V_THUMBNAIL_STYLE], "DEFAULT:default;ORIGINAL:original");
 	video_choice_list(&video_choices[V_SHOW_FPS], on_off);
 	video_choice_list(&video_choices[V_HUD], on_off);
@@ -1022,6 +1013,7 @@ static void video_choices_read(void)
 	video_choice_list(&video_choices[V_PPL], on_off);
 	video_choice_list(&video_choices[V_MODEL], "STOCK:stock;NATIVE:native;HIGHEST:highest");
 	video_draw_distance_choices(&video_choices[V_DRAW]);
+	video_choice_list(&video_choices[V_DITHER], on_off);
 	video_choice_add(&video_choices[V_FOV], "DEFAULT", "0");
 	video_choice_add(&video_choices[V_VMFOV], "DEFAULT", "0");
 	for (degrees = 80; degrees <= 150; degrees += 5)
@@ -1033,36 +1025,12 @@ static void video_choices_read(void)
 	video_choice_list(&video_choices[V_VIEWMODELS], on_off);
 	video_choice_list(&video_choices[V_PASSENGER], on_off);
 	video_choice_list(&video_choices[V_ARMSHIELD], on_off);
+	video_choice_list(&video_choices[V_SHIELDLOOK], "CLASSIC:classic;ENHANCED:classic_with_sprinkles");
 	video_choice_list(&video_choices[V_LEGS], on_off);
-	video_choice_list(&video_choices[V_SHIELDCOLOR], colors);
 	video_choice_list(&video_choices[V_OVERSHIELD], on_off);
 	video_choice_list(&video_choices[V_GLOW], on_off);
 	video_choice_list(&video_choices[V_GLOWINT], "DEFAULT:default;LIGHT SHOW:light_show");
-	video_choice_list(&video_choices[V_HDR], on_off);
-	video_choice_list(&video_choices[V_HDRDISPLAY], on_off);
-	video_choice_list(&video_choices[V_TONE], "NEUTRAL:neutral;ACES:aces;REINHARD:reinhard;GT7:gt7");
-	/* (as port_settings.py's PAPER_WHITES and PEAK_BRIGHTNESSES) */
-	video_choice_add(&video_choices[V_PAPER], "AUTO", "0");
-	for (nits = 80; nits <= 400; nits++)
-	{
-		if ((nits < 200 && nits % 10 == 0) || nits == 200 || nits == 203 || nits == 250 ||
-			(nits >= 220 && nits % 20 == 0))
-			video_choice_number(&video_choices[V_PAPER], nits);
-	}
-	video_choice_add(&video_choices[V_PEAK], "AUTO", "0");
-	for (nits = 250; nits < 600; nits += 25)
-		video_choice_number(&video_choices[V_PEAK], nits);
-	for (nits = 600; nits < 1200; nits += 50)
-		video_choice_number(&video_choices[V_PEAK], nits);
-	for (nits = 1200; nits <= 2000; nits += 100)
-		video_choice_number(&video_choices[V_PEAK], nits);
-	video_choice_number(&video_choices[V_PEAK], 2500);
-	video_choice_number(&video_choices[V_PEAK], 3000);
-	video_choice_number(&video_choices[V_PEAK], 4000);
-	video_choice_number(&video_choices[V_PEAK], 5000);
-	video_choice_number(&video_choices[V_PEAK], 6000);
-	video_choice_number(&video_choices[V_PEAK], 8000);
-	video_choice_number(&video_choices[V_PEAK], 10000);
+	video_choice_list(&video_choices[V_DEPTH], "8-BIT:8;10-BIT:10");
 	video_choice_list(&video_choices[V_SPV3_PRESET],
 		"CUSTOM:custom;VERY LOW:very_low;LOW:low;MEDIUM:medium;HIGH:high;VERY HIGH:very_high;ULTRA:ultra");
 	video_choice_list(&video_choices[V_SPV3_POST], on_off);
@@ -1303,6 +1271,12 @@ static boolean video_build(struct widget_instance *list, short page, short focus
 			continue;
 		if ((choice == V_MENU_STYLE || choice == V_THUMBNAIL_STYLE) && video_choices[V_MENUS].value != 0)
 			continue;
+#if defined(HALO_ANDROID) || defined(HALO_WEB)
+		if (choice == V_DITHER)
+			continue;
+#endif
+		if (choice == V_DEPTH && !video_choices[V_DEPTH].value && !platform_ten_bit_color_offered())
+			continue;
 		places[choice] = nth;
 		row = ui_widget_port_inject_row(&video_template, bar, (short)(start_y + pitch * nth),
 			video_rows[choice].label, video_rows[choice].help, video_choices[choice].pointers,
@@ -1393,6 +1367,28 @@ static void video_spv3_sync_live_preset(struct widget_instance *list)
 	}
 }
 
+/* A map's list still tabs to hidden rows. Color Depth is the last
+option, so only it and the buttons need their focus adjusted. */
+static void video_display_update(struct widget_instance *list)
+{
+	boolean shown = video_places[V_DEPTH] != NONE;
+	struct widget_instance *depth;
+	short focus;
+
+	if (shown == platform_ten_bit_color_offered())
+		return;
+	depth = video_choice_spinner(list, V_DEPTH);
+	if (depth && depth->parameters.list.selected_index == 1)
+		return;
+	video_capture(list);
+	focus = list->focused_child ? sibling_index(list->focused_child) : 0;
+	if (shown && focus >= video_places[V_DEPTH])
+		focus--;
+	else if (!shown && list->focused_child && !list->focused_child->next)
+		focus++;
+	video_build(list, VIDEO_DISPLAY, focus);
+}
+
 /* each frame (the description's update): an entry row stepped opens its page */
 static void video_pages_update(struct widget_instance *list)
 {
@@ -1401,6 +1397,11 @@ static void video_pages_update(struct widget_instance *list)
 	if (list != ce_video_list)
 		return;
 	video_sync_spv3_bg_frame(list, video_page);
+	if (video_page == VIDEO_DISPLAY)
+	{
+		video_display_update(list);
+		return;
+	}
 	if (video_page == VIDEO_INTERFACE)
 	{
 		struct widget_instance *menus = video_choice_spinner(list, V_MENUS);

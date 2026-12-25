@@ -90,6 +90,7 @@ their handlers open opens.
 #include "saved games/player_profile.h"
 #include "bitmaps/bitmap_group.h"
 #include "bitmaps/bitmaps.h"
+#include "rasterizer/rasterizer.h"
 #include "rasterizer/xbox/rasterizer_xbox_hardware_bitmaps.h"
 #include "tag_files/tag_groups.h"
 #include "text/text_group.h"
@@ -122,9 +123,13 @@ extern char const *tag_get_name(long tag_index);
 #include "network_map_vote.h"
 #include "menu_map_vote.h"
 #include "menu_map_selection.h"
+#include "menu_mods.h"
+#include "menu_community_maps.h"
+#include "map_share_community.h"
 #include "text/draw_string.h"
 /* (internet play's server browser: the platform layer's) */
 #include "../src/p2p.h"
+#include "../src/port_mods.h"
 /* (the server browser's master servers, and Server Setup's publisher key) */
 #include "../src/master_list.h"
 #include "../src/player_link.h" /* port: port/linux/src/player_link.c */
@@ -158,6 +163,7 @@ int config_default(char const *name, char *text, unsigned int size);
 char const *config_string(char const *name);
 void platform_display_apply(void);
 int halo_hdr_calibration_available(void);
+int platform_ten_bit_color_offered(void);
 void halo_hdr_calibration_show(int pattern, int paper_white, int peak_brightness);
 void platform_binding_capture_begin(void);
 int platform_binding_capture_poll(int *input);
@@ -284,6 +290,7 @@ struct pc_menu_setting
 	char const *values[MAXIMUM_STRINGS];
 	short loaded_index;
 	short kept_index;
+	short previous_index;
 };
 
 struct pc_menu_setting *pc_menu_setting_get(long definition_index);
@@ -562,6 +569,7 @@ static boolean setting_load(struct widget_instance *widget)
 		setting->loaded_index == kept_loaded_index && ui_widget_port_going_back())
 		widget->parameters.list.selected_index = setting->kept_index;
 	setting->kept_index = NONE;
+	setting->previous_index = widget->parameters.list.selected_index;
 	return TRUE;
 }
 
@@ -1199,13 +1207,15 @@ static struct widget_instance *map_kind_chosen_list;
 static void (*map_kind_chosen_text)(short entry, wchar_t *text);
 static short map_kind_chosen_entry = NONE;
 boolean pc_menu_map_selection_active(struct widget_instance *screen);
+static void map_difficulty_text(short difficulty, wchar_t *text);
 
 static short map_kind_rows_update(struct widget_instance *list, short *first, short count,
 	void (*entry_text)(short entry, wchar_t *text))
 {
 	boolean own_screen = map_own_list(list);
 	boolean custom_draw = !own_screen && pc_menu_map_selection_active(list->parent);
-	short rows = own_screen ? CUSTOM_MAP_LIST_ROWS : menu_map_selection_rows();
+	short rows = own_screen ? CUSTOM_MAP_LIST_ROWS :
+		entry_text == map_difficulty_text ? NUMBER_OF_GAME_DIFFICULTY_LEVELS : menu_map_selection_rows();
 	short shown = (short)MIN(count, rows);
 	short row = focused_row(list), index = 0;
 	short focused_entry;
@@ -1302,22 +1312,28 @@ static void multiplayer_map_text(short map, wchar_t *text)
 
 /* a Custom Edition map's name (the menus find its name, picture and
 description by its display index: custom_edition_maps.c) */
-static void custom_map_text(boolean campaign, short map, wchar_t *text)
-{
-	wchar_t const *name = custom_edition_maps_name(custom_edition_maps_display_index_of(campaign, map));
+static struct custom_edition_map_browser custom_solo_browser, custom_host_browsers[2];
 
-	ustrncpy(text, name ? name : L"", ROW_TEXT_LENGTH - 1);
-	text[ROW_TEXT_LENGTH - 1] = 0;
+static struct custom_edition_map_browser *custom_browser(short kind, boolean solo)
+{
+	if (kind == MAP_KIND_CUSTOM_SINGLEPLAYER)
+		return solo ? &custom_solo_browser : &custom_host_browsers[TRUE];
+	return kind == MAP_KIND_CUSTOM_MULTIPLAYER ? &custom_host_browsers[FALSE] : NULL;
 }
 
-static void custom_campaign_map_text(short map, wchar_t *text)
+static void custom_solo_map_text(short row, wchar_t *text)
 {
-	custom_map_text(TRUE, map, text);
+	custom_edition_browser_text(&custom_solo_browser, row, text, ROW_TEXT_LENGTH);
 }
 
-static void custom_multiplayer_map_text(short map, wchar_t *text)
+static void custom_campaign_map_text(short row, wchar_t *text)
 {
-	custom_map_text(FALSE, map, text);
+	custom_edition_browser_text(&custom_host_browsers[TRUE], row, text, ROW_TEXT_LENGTH);
+}
+
+static void custom_multiplayer_map_text(short row, wchar_t *text)
+{
+	custom_edition_browser_text(&custom_host_browsers[FALSE], row, text, ROW_TEXT_LENGTH);
 }
 
 /* the New Game screen supplied by a Custom Edition map has its own description */
@@ -1369,17 +1385,14 @@ static void mcc_solo_map_text(short row, wchar_t *text)
 	mcc_map_browser_text(&mcc_solo_browser, row, text);
 }
 
-static void mods_wide_text(char const *text, wchar_t *wide, short length);
 static void text_append(wchar_t *text, short size, wchar_t const *word);
 
 /* the help under a folder in the MCC map lists' panel, in a text box of this length */
 #define MCC_FOLDER_HELP_LENGTH (ROW_TEXT_LENGTH * 3)
 
-/* the help under the chosen folder; a Workshop item's folder's ends with its author, once Steam has said
-(workshop_authors.c). A collection's has none: it holds the items of many */
-static void mcc_folder_help_text(struct mcc_map_browser const *browser, wchar_t *help, short size)
+/* a collection holds items by several authors. Only individual Workshop items have a publisher */
+static void mcc_folder_help_text(struct mcc_map_browser const *browser, short row, wchar_t *help, short size)
 {
-	short row = browser->chosen;
 	char author[WORKSHOP_AUTHORS_NAME_SIZE];
 	/* (one more than the name: mods_wide_text keeps 2 for a line break) */
 	wchar_t wide[WORKSHOP_AUTHORS_NAME_SIZE + 1];
@@ -1498,6 +1511,13 @@ static struct
 	short kind, first, chosen;
 } level_list;
 
+static void custom_solo_focus(struct widget_instance *list)
+{
+	level_list.chosen = custom_solo_browser.chosen;
+	level_list.first = map_kind_first(level_list.chosen, custom_solo_browser.count, menu_map_selection_rows());
+	map_kind_focus(list, level_list.first, level_list.chosen);
+}
+
 /* Handle Back explicitly: a failed handler would propagate B to the
 screen's default back action even after returning to the package list. */
 static boolean mcc_solo_back(struct widget_instance *list, boolean *widget_deleted)
@@ -1506,6 +1526,12 @@ static boolean mcc_solo_back(struct widget_instance *list, boolean *widget_delet
 
 	if (child)
 		list = child;
+	if (level_list.kind == MAP_KIND_CUSTOM_SINGLEPLAYER && custom_edition_browser_back(&custom_solo_browser))
+	{
+		custom_solo_focus(list);
+		ui_play_audio_feedback_sound(SOUND_BACK);
+		return TRUE;
+	}
 	if (map_kind_mcc(level_list.kind) && mcc_map_browser_back(&mcc_solo_browser))
 	{
 		mcc_solo_list.first = mcc_solo_list.folder_first;
@@ -1549,7 +1575,7 @@ static void spv3_current_map_text(short map, wchar_t *text)
 }
 
 /* a map list's entries of a kind (the Map screen's difficulties aside) */
-static short map_kind_count(short kind, short multiplayer_map_count)
+static short map_kind_count(short kind, short multiplayer_map_count, boolean solo)
 {
 	if (spv3_mode_active())
 		return spv3_maps_count(spv3_active_map_list_kind(kind));
@@ -1560,7 +1586,7 @@ static short map_kind_count(short kind, short multiplayer_map_count)
 	case MAP_KIND_MULTIPLAYER:
 		return xbox_multiplayer_map_count(multiplayer_map_count);
 	case MAP_KIND_CUSTOM_SINGLEPLAYER:
-		return custom_edition_maps_count(TRUE);
+		return custom_browser(kind, solo)->count;
 	case MAP_KIND_MCC_SINGLEPLAYER:
 		return mcc_maps_type_count(TRUE);
 	case MAP_KIND_MCC_MULTIPLAYER:
@@ -1570,35 +1596,21 @@ static short map_kind_count(short kind, short multiplayer_map_count)
 	case MAP_KIND_YELO_MULTIPLAYER:
 		return yelo_maps_type_count(FALSE);
 	default:
-		return custom_edition_maps_count(FALSE);
+		return custom_host_browsers[FALSE].count;
 	}
 }
 
 /* the display index of a multiplayer or Custom Edition kind's entry, for its
 description and thumbnail */
-static short map_kind_display_index(short kind, short entry)
+static short map_kind_display_index(short kind, short entry, boolean solo)
 {
+	struct custom_edition_map_browser *browser;
+
 	if (spv3_mode_active())
 		return spv3_maps_display_index(spv3_active_map_list_kind(kind), entry);
-	switch (kind)
-	{
-	case MAP_KIND_CUSTOM_SINGLEPLAYER:
-		return custom_edition_maps_display_index_of(TRUE, entry);
-	case MAP_KIND_CUSTOM_MULTIPLAYER:
-		return custom_edition_maps_display_index_of(FALSE, entry);
-	default:
-		return entry;
-	}
-}
-
-/* the level name of a Custom Edition kind's entry, or NULL */
-static char const *custom_map_level_name(short kind, short entry)
-{
-	short di = map_kind_display_index(kind, entry);
-
-	if (spv3_maps_is_display_index(di))
-		return spv3_maps_level_name(di);
-	return custom_edition_maps_level_name(di);
+	browser = custom_browser(kind, solo);
+	return browser ? custom_edition_maps_display_index_of(browser->campaign,
+		custom_edition_browser_map(browser, entry)) : entry;
 }
 
 /* "initialize sp level list solo" starts on the level last played */
@@ -1622,8 +1634,13 @@ static boolean level_list_initialize(struct widget_instance *list, short control
 	if (!campaign.levels[level].available)
 		level = 0;
 	campaign.shown_level = level;
-	/* MCC and YELO keep their folders when the difficulty screen recreates this list. */
-	if (level_list.kind == MAP_KIND_MCC_SINGLEPLAYER)
+	/* Keep the folder when the difficulty screen recreates this list. */
+	if (level_list.kind == MAP_KIND_CUSTOM_SINGLEPLAYER && custom_solo_browser.folder[0])
+	{
+		custom_edition_browser_open(&custom_solo_browser, TRUE, NONE);
+		custom_solo_focus(list);
+	}
+	else if (level_list.kind == MAP_KIND_MCC_SINGLEPLAYER)
 	{
 		mcc_map_browser_open(&mcc_solo_browser, TRUE);
 		mcc_browser_focus(list, &mcc_solo_browser, &mcc_solo_list.first, &mcc_solo_list.chosen);
@@ -1666,9 +1683,9 @@ static void level_list_update(struct widget_instance *list)
 		yelo_solo_list_update(list);
 		return;
 	}
-	count = map_kind_count(kind, 0);
+	count = map_kind_count(kind, 0, TRUE);
 	entry = map_kind_rows_update(list, &level_list.first, count,
-		kind == MAP_KIND_SINGLEPLAYER ? level_row_text : custom_campaign_map_text);
+		kind == MAP_KIND_SINGLEPLAYER ? level_row_text : custom_solo_map_text);
 	if (entry != NONE)
 		level_list.chosen = entry;
 	if (kind == MAP_KIND_SINGLEPLAYER)
@@ -1706,7 +1723,15 @@ static boolean level_choose(struct widget_instance *list)
 			map_name = yelo_maps_level_name(index);
 		}
 		else
-			map_name = custom_map_level_name(level_list.kind, level_list.chosen);
+		{
+			if (custom_edition_browser_enter(&custom_solo_browser, level_list.chosen))
+			{
+				custom_solo_focus(list);
+				ui_play_audio_feedback_sound(SOUND_FORWARD);
+				return FALSE;
+			}
+			map_name = custom_edition_maps_level_name(map_kind_display_index(level_list.kind, level_list.chosen, TRUE));
+		}
 		if (!map_name)
 			return campaign_fail();
 		main_set_map_name(map_name);
@@ -2085,6 +2110,20 @@ static void video_rows_show(struct widget_instance *list)
 		list->focused_child = shown;
 		list->parameters.list.selected_index = index;
 	}
+}
+
+/* (OK saves hidden spinners too, so keep an unsaved choice in reach) */
+static void color_depth_row_show(struct widget_instance *list)
+{
+	struct widget_instance *spinner = named(list, "color_depth_spinner", 0);
+	struct widget_instance *row;
+
+	if (!spinner)
+		return;
+	row = spinner->parent;
+	row->visible = spinner->parameters.list.selected_index == 1 || platform_ten_bit_color_offered();
+	if (!row->visible && list->focused_child == row && row->previous)
+		focus_row(list, sibling_index(row->previous));
 }
 
 /* Network Setup's SERVER BROWSER's MASTER SERVERS (tools/port_settings.py:
@@ -2658,9 +2697,17 @@ static void profile_list_read(boolean always)
 	profile_list.chosen = (short)PIN(profile_list.chosen, 0, profile_list.count);
 }
 
+/* every empty slot on the first Xbox page can create a profile */
+static short profile_item_count(void)
+{
+	short count = profile_list.count + 1;
+
+	return menu_xbox_selection() ? MAX(count, XBOX_SELECTION_CARDS) : count;
+}
+
 static void profile_list_focus(struct widget_instance *list)
 {
-	profile_list.first = map_kind_first(profile_list.chosen, profile_list.count + 1, menu_player_selection_rows());
+	profile_list.first = map_kind_first(profile_list.chosen, profile_item_count(), menu_player_selection_rows());
 	focus_row(list, (short)(profile_list.chosen - profile_list.first));
 }
 
@@ -2707,18 +2754,21 @@ static void visible_set(struct widget_instance *widget, boolean visible)
 static void profile_list_update(struct widget_instance *list)
 {
 	struct widget_instance *description = list->parameters.list.extended_description;
-	short item, rows = menu_player_selection_rows();
+	short item, count, rows = menu_player_selection_rows();
 
 	profile_list_read(FALSE);
-	rows = MIN(rows, profile_list.count + 1);
+	count = profile_item_count();
+	rows = MIN(rows, count);
 	/* (deleting from the last page can remove the focused row) */
-	profile_list.first = MIN(profile_list.first, profile_list.count + 1 - rows);
+	profile_list.first = MIN(profile_list.first, count - rows);
 	if (focused_row(list) >= rows)
 		focus_row(list, rows - 1);
-	item = list_scroll(list, &profile_list.first, (short)(profile_list.count + 1), rows);
+	item = list_scroll(list, &profile_list.first, count, rows);
 	if (item != NONE)
 		profile_list.chosen = item;
 	rows_update(list, rows, profile_row_text);
+	if (menu_xbox_selection() && list->parent && !strcmp(list->parent->name, "player_profile_manager_screen"))
+		visible_set(named(list, "profile_manager_button_delete", 0), FALSE);
 	visible_set(named(description, "player_profile_right_item", 0), FALSE);
 	profile_name_show(description);
 }
@@ -2882,6 +2932,7 @@ static struct
 	{ "controls.scoreboard", L"SHOW SCORES", 2 },
 	{ "controls.pause", L"PAUSE MENU", 2 },
 	{ "controls.screenshot", L"SCREENSHOT", 2 },
+	{ "controls.teammate_names", L"TEAMMATE NAMES", 2 },
 	{ "controls.push_to_talk", L"PUSH TO TALK", 3 },
 	{ "controls.chat", L"CHAT", 3 },
 	{ "controls.team_chat", L"TEAM CHAT", 3 },
@@ -3085,7 +3136,7 @@ static boolean controls_back(struct widget_instance *widget, boolean *widget_del
 tag) for each of controls[], in order; NONE where it has none */
 static short const control_label_strings[] =
 {
-	1, 2, 3, 4, 16, 17, 9, 10, 14, 13, 19, 12, 11, 20, 18, 26, 0x7000, 27, 23, 23, 24, 0x7001, 0x7002
+	1, 2, 3, 4, 16, 17, 9, 10, 14, 13, 19, 12, 11, 20, 18, 26, 0x7000, 27, 0x7003, 23, 23, 24, 0x7001, 0x7002
 };
 
 /* "controls update menu": the group's rows, their bindings (the one left
@@ -3168,23 +3219,14 @@ void pc_menu_controls_update(struct widget_instance *list)
 
 #include "controller_remap_menu.inl"
 
-/* ---------- Mods (the main menu's: tools/port_settings.py's _mods), laid
-out as the lobby is: the mods folder's mods, a row each (op_mod_<n>), as a
-resource pack list is, the one that plays over the others at the top (the
-load order upside down: the mod loaded last first), turned on or off and
-moved up or down there, and in the frame beside them the mod chosen's
-details; OK keeps it (port/linux/src/port_mods.c's load_order.toml) and
-plays them on the map now (mods.c), Cancel forgets it */
+/* ---------- Mods: the one loaded last plays over the others and comes first.
+The list owns edits and focus. menu_mods.c draws the visible rows and cards. */
 
-#define MOD_ROWS 11
 #define MOD_DETAILS_LENGTH 1024
-/* the details' lines: as many as fit down the frame */
-#define MOD_DETAILS_LINES 13
 /* (from the shadow of each box's last character) */
 #define MOD_TEXT_MARGIN 8
 
-/* the text boxes whose lines are measured: the details' mod name and the
-rest, and the rows' names */
+/* the original text measurements are still used by Steam Workshop */
 enum
 {
 	_mod_details_name,
@@ -3199,25 +3241,6 @@ static char const *const mod_text_box_names[NUMBER_OF_MOD_TEXT_BOXES] = { "mod_d
 	"mod_name" };
 static short const mod_text_box_characters[NUMBER_OF_MOD_TEXT_BOXES] = { 17, 30, 24 };
 
-/* (port/linux/src/port_mods.c, port_mods.h's) */
-enum
-{
-	_port_mod_fine,
-	_port_mod_out_of_order,
-	_port_mod_incompatible,
-	_port_mod_unplayable,
-};
-
-long port_mods_count(void);
-long port_mods_at(long position);
-char const *port_mods_name(long index);
-int port_mods_on(long index);
-int port_mods_status(long index, char *text, unsigned long size);
-int port_mods_details(long index, char *text, unsigned long size);
-long port_mods_move(long position, long places);
-void port_mods_turn(long index, int on);
-int port_mods_save(void);
-void port_mods_revert(void);
 /* (mods.c) */
 void mods_apply(void);
 
@@ -3233,11 +3256,6 @@ static struct
 	NONE before then */
 	long fonts[NUMBER_OF_MOD_TEXT_BOXES];
 	short widths[NUMBER_OF_MOD_TEXT_BOXES];
-	/* what the details show (they are wrapped again when it changes), and
-	the mod each row's name is of, in which font (NONE: none yet) */
-	char shown[128];
-	long row_mods[MOD_ROWS];
-	long row_fonts[MOD_ROWS];
 } mods_screen;
 
 /* the row (op_mod_<n>) a widget is or is in, else NULL */
@@ -3270,7 +3288,7 @@ static long mod_at_place(short place)
 
 /* UTF-8 text (mod.toml's) as the menus' (a line break the game's \r\n; a
 character the menus' UTF-16 cannot hold, or a broken one, a ?) */
-static void mods_wide_text(char const *text, wchar_t *wide, short length)
+void mods_wide_text(char const *text, wchar_t *wide, short length)
 {
 	short index = 0;
 
@@ -3410,23 +3428,38 @@ static short mods_wrap(char const *text, char *wrapped, size_t size, short box, 
 	return line;
 }
 
+static boolean community_download_screen(struct widget_instance *screen)
+{
+	return screen && screen->name && !strcmp(screen->name, "community_download") &&
+		pc_menu_tag(screen->definition_tag_index);
+}
+
+/* These screens draw the buttons that also supply their pointer targets. */
+boolean pc_menu_mods_buttons(struct widget_instance *screen)
+{
+	return pc_menu_mods_active(screen) || community_download_screen(screen);
+}
+
+boolean pc_menu_mods_active(struct widget_instance *screen)
+{
+	return screen && screen->name && !strcmp(screen->name, "mods_screen") && pc_menu_tag(screen->definition_tag_index);
+}
+
 /* "port mods init" (the list's created), and "port mods close" (its
 deleted: what OK has not kept is forgotten) */
 static boolean mods_screen_reset(void)
 {
 	short index;
 
+	menu_mods_reset();
 	port_mods_revert();
 	mods_screen.first = 0;
 	mods_screen.chosen = 0;
-	mods_screen.shown[0] = 0;
 	for (index = 0; index < NUMBER_OF_MOD_TEXT_BOXES; index++)
 	{
 		mods_screen.fonts[index] = NONE;
 		mods_screen.widths[index] = 0;
 	}
-	for (index = 0; index < MOD_ROWS; index++)
-		mods_screen.row_mods[index] = NONE;
 	return TRUE;
 }
 
@@ -3436,10 +3469,14 @@ static boolean mods_toggle(struct widget_instance *widget)
 {
 	short place = mod_row_place(mod_row(widget));
 	long mod = mod_at_place(place);
+	int status;
 
 	if (place == NONE)
 		return FALSE;
-	if (port_mods_status(mod, NULL, 0) != _port_mod_unplayable)
+	status = port_mods_status(mod, NULL, 0);
+	if (!port_mods_on(mod) && status == _port_mod_incompatible)
+		menu_mods_conflict(mod);
+	else if (status != _port_mod_unplayable)
 		port_mods_turn(mod, !port_mods_on(mod));
 	return TRUE;
 }
@@ -3462,157 +3499,117 @@ static boolean mods_move(struct widget_instance *widget, short places)
 		return FALSE;
 	moved = (short)(count - 1 - port_mods_move(count - 1 - place, -places));
 	mods_screen.chosen = moved;
-	if (moved < mods_screen.first)
-		mods_screen.first = moved;
-	else if (moved >= mods_screen.first + MOD_ROWS)
-		mods_screen.first = (short)(moved - MOD_ROWS + 1);
+	mods_screen.first = selection_first_visible(mods_screen.first, moved, count, menu_mods_rows());
 	if (row && row->parent)
 		focus_row(row->parent, (short)(moved - mods_screen.first));
 	return TRUE;
 }
 
-/* the details of the mod at `place` on the list, in the frame (the list's
-description): its name; what is wrong with it, beside its icon; whether it
-is on and its priority (1 the top, the mod that wins); and what its
-mod.toml says */
-static void mods_details_show(struct widget_instance *details, short place, short count)
-{
-	long mod = mod_at_place(place);
-	struct widget_instance *icon = named(details, "mod_details_status", 0);
-	char problem[MOD_DETAILS_LENGTH];
-	char about[MOD_DETAILS_LENGTH];
-	char text[MOD_DETAILS_LENGTH];
-	wchar_t wide[MOD_DETAILS_LENGTH];
-	int status;
-	short line;
-	char shown[sizeof(mods_screen.shown)];
-
-	/* (wrapped again only when what they show, or its fonts, change) */
-	snprintf(shown, sizeof(shown), "%ld %d %d %d %d %ld %d %ld %d", mod, port_mods_status(mod, NULL, 0),
-		port_mods_on(mod), place, count, mods_screen.fonts[_mod_details_name],
-		mods_screen.widths[_mod_details_name], mods_screen.fonts[_mod_details_text],
-		mods_screen.widths[_mod_details_text]);
-	if (!strcmp(shown, mods_screen.shown))
-		return;
-	strcpy(mods_screen.shown, shown);
-	if (mod < 0)
-	{
-		/* (no mods: where they go) */
-		mods_wide_text(count ? "" : "No mods", wide, NUMBEROF(wide));
-		text_set_length(named(details, "mod_details_name", 0), wide, NUMBEROF(wide));
-		text[0] = 0;
-		if (!count)
-		{
-			mods_wrap("Each mod is a folder of its own in the mods folder, beside the maps folder.", text,
-				sizeof(text), _mod_details_text, MOD_DETAILS_LINES, 0);
-		}
-		mods_wide_text(text, wide, NUMBEROF(wide));
-		text_set_length(named(details, "mod_details_text", 0), wide, NUMBEROF(wide));
-		visible_set(icon, FALSE);
-		return;
-	}
-	status = port_mods_status(mod, problem, sizeof(problem));
-	text[0] = 0;
-	mods_wrap(port_mods_name(mod), text, sizeof(text), _mod_details_name, 2, 0);
-	mods_wide_text(text, wide, NUMBEROF(wide));
-	text_set_length(named(details, "mod_details_name", 0), wide, NUMBEROF(wide));
-	visible_set(icon, status != _port_mod_fine);
-	if (icon)
-		icon->animation.current_frame_index = status == _port_mod_out_of_order ? 1 : 2;
-	text[0] = 0;
-	line = 0;
-	if (status != _port_mod_fine)
-	{
-		/* (its first line indented, for the icon) */
-		snprintf(text, sizeof(text), "     %s", problem);
-		strcpy(problem, text);
-		text[0] = 0;
-		line = mods_wrap(problem, text, sizeof(text), _mod_details_text, MOD_DETAILS_LINES, line);
-		line = mods_wrap(" ", text, sizeof(text), _mod_details_text, MOD_DETAILS_LINES, line);
-	}
-	snprintf(about, sizeof(about), "%s\nPriority: %d of %d", status == _port_mod_unplayable ? "Cannot be played" :
-		port_mods_on(mod) ? "On" : "Off", place + 1, count);
-	line = mods_wrap(about, text, sizeof(text), _mod_details_text, MOD_DETAILS_LINES, line);
-	line = mods_wrap(" ", text, sizeof(text), _mod_details_text, MOD_DETAILS_LINES, line);
-	port_mods_details(mod, about, sizeof(about));
-	mods_wrap(about, text, sizeof(text), _mod_details_text, MOD_DETAILS_LINES, line);
-	mods_wide_text(text, wide, NUMBEROF(wide));
-	text_set_length(named(details, "mod_details_text", 0), wide, NUMBEROF(wide));
-}
-
-/* "port mods update": the rows (the list moving on at its ends while there
-are more mods past them), each mod's name (cut short where it is too long),
-ON or OFF and its icon (out of the order it asks for; another says it cannot
-be played with it, or it cannot be played), and the details of the mod
-chosen */
+/* The list owns focus even when the selected mod has scrolled.
+The buttons keep the last mod chosen while the player reorders it. */
 static void mods_update(struct widget_instance *list)
 {
 	struct widget_instance *row;
-	struct widget_instance *focused = mod_row(list->focused_child);
+	short rows = menu_mods_rows();
 	short count = (short)port_mods_count();
-	short focused_index = focused ? (short)(atoi(focused->name + 7) - 1) : NONE;
+	short place = mod_row_place(mod_row(list->focused_child));
+	short index = 0;
 
-	if (focused_index == MOD_ROWS - 1 && mods_screen.first + MOD_ROWS < count && list_scrolls_at_end())
-	{
-		mods_screen.first++;
-		focus_row(list, --focused_index);
-	}
-	else if (focused_index == 0 && mods_screen.first > 0 && list_scrolls_at_end())
-	{
-		mods_screen.first--;
-		focus_row(list, ++focused_index);
-	}
-	if (mods_screen.first > 0 && mods_screen.first + MOD_ROWS > count)
-		mods_screen.first = (short)MAX(0, count - MOD_ROWS);
-	if (focused_index != NONE && mods_screen.first + focused_index < count)
-		mods_screen.chosen = (short)(mods_screen.first + focused_index);
+	mods_screen.chosen = count ? (short)PIN(mods_screen.chosen, 0, count - 1) : 0;
+	mods_screen.first = (short)PIN(mods_screen.first, 0, MAX(0, count - rows));
+	if (place != NONE && place < mods_screen.first + rows)
+		mods_screen.chosen = place;
 	for (row = list->child; row; row = row->next)
 	{
-		short place;
-		short row_index;
-		long mod;
-		struct widget_instance *icon;
-		int status;
-
-		if (strncmp(row->name, "op_mod_", 7))
-			continue;
-		/* (its background: the focused one's outlined frame, which the
-		engine shows only on a bitmap of two frames, as the browser's) */
-		row->animation.current_frame_index = row == focused ? 1 : 0;
-		place = mod_row_place(row);
-		row->visible = place != NONE;
-		if (place == NONE)
+		if (!strncmp(row->name, "op_mod_", 7))
 		{
-			if (row == focused)
-				focus_row(list, count ? (short)(count - 1 - mods_screen.first) : NONE);
-			continue;
+			row->visible = index < rows && mods_screen.first + index < count;
+			index++;
 		}
-		mod = mod_at_place(place);
-		status = port_mods_status(mod, NULL, 0);
-		row_index = (short)PIN(atoi(row->name + 7) - 1, 0, MOD_ROWS - 1);
-		if (mods_screen.row_mods[row_index] != mod ||
-			mods_screen.row_fonts[row_index] != mods_screen.fonts[_mod_row_name])
-		{
-			char const *name = port_mods_name(mod);
-			char shortened[MOD_DETAILS_LENGTH];
-			wchar_t wide[ROW_TEXT_LENGTH];
-
-			if (mods_text_fits(_mod_row_name, name, strlen(name)))
-				snprintf(shortened, sizeof(shortened), "%s", name);
-			else
-				mods_text_shorten(_mod_row_name, name, strlen(name), shortened, sizeof(shortened));
-			mods_wide_text(shortened, wide, ROW_TEXT_LENGTH);
-			text_set(named(row, "mod_name", 0), wide);
-			mods_screen.row_mods[row_index] = mod;
-			mods_screen.row_fonts[row_index] = mods_screen.fonts[_mod_row_name];
-		}
-		text_set(named(row, "mod_state", 0), port_mods_on(mod) ? L"ON" : L"OFF");
-		icon = named(row, "mod_status", 0);
-		visible_set(icon, status != _port_mod_fine);
-		if (icon)
-			icon->animation.current_frame_index = status == _port_mod_out_of_order ? 1 : 2;
 	}
-	mods_details_show(list->parameters.list.extended_description, count ? mods_screen.chosen : NONE, count);
+	if (!list->focused_child || !list->focused_child->visible ||
+		(count && menu_xbox_selection() && !mod_row(list->focused_child)))
+		focus_row(list, count ? (short)(mods_screen.chosen - mods_screen.first) : NONE);
+}
+
+static void mods_draw(struct widget_instance *list, point2d offset)
+{
+	struct mods_view view = { 0 };
+	struct widget_instance *row, *bar = named(list, "button_bar", 0);
+	short index = 0;
+
+	view.first = mods_screen.first;
+	view.chosen = mods_screen.chosen;
+	view.count = (short)port_mods_count();
+	view.focused_button = NONE;
+	for (row = list->child; row && index < MOD_ROWS; row = row->next)
+		if (!strncmp(row->name, "op_mod_", 7))
+			view.rows[index++] = row;
+	index = 0;
+	for (row = bar ? bar->child : NULL; row && index < NUMBEROF(view.buttons); row = row->next)
+	{
+		if (list->focused_child == bar && bar->focused_child == row)
+			view.focused_button = index;
+		view.buttons[index++] = row;
+	}
+	menu_mods_draw(list, offset, controller_of(list), &view);
+}
+
+/* Page arrows wrap between groups. Wheel and stick movement keep the
+chosen mod visible, and the PC list can still tab down to its buttons. */
+static boolean mods_scroll(struct widget_instance *screen, long delta, boolean page, boolean wheel)
+{
+	struct widget_instance *list = named(screen, "mods_list", 0);
+	short count = (short)port_mods_count();
+	short rows = menu_mods_rows();
+	long next = mods_screen.chosen + delta;
+	boolean wrap;
+
+	if (menu_mods_community() || menu_mods_details() || !list)
+		return TRUE;
+	/* Controller shortcuts leave A on the chosen mod at both ends of the list. */
+	wrap = menu_xbox_selection() || menu_controller_navigation(controller_of(list));
+	if (!count || (!wheel && !page && !mod_row(list->focused_child) && !wrap))
+		return wheel || page;
+	if (page)
+	{
+		next = (mods_screen.chosen / rows + delta) * rows;
+		next = next < 0 ? (count - 1) / rows * rows : next >= count ? 0 : next;
+		mods_screen.first = (short)MIN(next, MAX(0, count - rows));
+	}
+	else if (!wheel && (next < 0 || next >= count))
+	{
+		if (!wrap)
+			return FALSE;
+		next = next < 0 ? count - 1 : 0;
+	}
+	mods_screen.chosen = (short)PIN(next, 0, count - 1);
+	mods_screen.first = selection_first_visible(mods_screen.first, mods_screen.chosen, count, rows);
+	focus_row(list, (short)(mods_screen.chosen - mods_screen.first));
+	ui_play_audio_feedback_sound(SOUND_CURSOR);
+	return TRUE;
+}
+
+static boolean mods_direction(struct widget_instance *screen, short button)
+{
+	switch (button)
+	{
+	case _gamepad_binary_button_dpad_up:
+	case _gamepad_binary_button_dpad_down:
+		return mods_scroll(screen, button == _gamepad_binary_button_dpad_up ? -1 : 1, FALSE, FALSE);
+	case _gamepad_binary_button_dpad_left:
+	case _gamepad_binary_button_dpad_right:
+		return menu_xbox_selection() &&
+			mods_scroll(screen, button == _gamepad_binary_button_dpad_left ? -1 : 1, FALSE, FALSE);
+	case _gamepad_analog_button_left_trigger:
+	case _gamepad_analog_button_right_trigger:
+	{
+		struct widget_instance *list = named(screen, "mods_list", 0);
+
+		return mods_move(list ? list->focused_child : NULL, button == _gamepad_analog_button_left_trigger ? -1 : 1);
+	}
+	}
+	return FALSE;
 }
 
 /* "port mods save" (OK): kept, and played at once (port_mods_save keeps
@@ -3655,6 +3652,7 @@ enum
 	_multiplayer_mode_direct_link,
 	_multiplayer_mode_host_internet,
 	_multiplayer_mode_host_lan,
+	_multiplayer_mode_split_screen,
 };
 
 enum
@@ -3699,7 +3697,8 @@ boolean ui_widget_port_multiplayer_map_choose(short level_index);
 boolean ui_widget_port_cooperative_level_choose(char const *map_name, short difficulty);
 short ui_widget_port_gametypes(long *indices, short maximum, short *last_used);
 boolean ui_widget_port_gametype_choose(long profile_index);
-boolean ui_widget_port_host(struct widget_instance *widget, struct event_record *event, boolean *widget_deleted);
+boolean ui_widget_port_host(struct widget_instance *widget, struct event_record *event, boolean *widget_deleted,
+	boolean split_screen);
 boolean ui_widget_port_browse(struct widget_instance *widget, struct event_record *event, boolean *widget_deleted);
 boolean ui_widget_port_open(struct widget_instance *widget, char const *name, boolean *widget_deleted);
 boolean network_game_client_advertised_game_in_progress(void *client, struct advertised_game *game);
@@ -3768,8 +3767,8 @@ static struct
 	short bank[MAXIMUM_GAMETYPES], bank_count, bank_shown;
 	short gametype_first, gametype_chosen;
 	short gametype_frames[MAXIMUM_GAMETYPES];
-	short rules_entry;
-	wchar_t rules[GAMETYPE_DESCRIPTION_LENGTH];
+	short rules_entry[XBOX_SELECTION_CARDS];
+	wchar_t rules[XBOX_SELECTION_CARDS][GAMETYPE_DESCRIPTION_LENGTH];
 	/* the server settings */
 	wchar_t game_name[16];
 	short maximum_players_index;
@@ -3878,6 +3877,64 @@ static void text_field_insert(char const *text)
 	text_field.text[length] = 0;
 }
 
+static void text_field_read(void)
+{
+	struct key_stroke key;
+
+	text_field_shown_time = system_milliseconds();
+	while (input_get_key(&key))
+	{
+		size_t length = strlen(text_field.text);
+
+		if (key.key_code == _key_backspace)
+		{
+			if (length)
+				text_field.text[length - 1] = 0;
+		}
+		else if (TEST_FLAG(key.modifier_flags, KEY_MODIFIER_CONTROL_BIT) && key.key_code == _key_v)
+		{
+			char clipboard[TEXT_FIELD_LENGTH];
+
+			if (platform_clipboard_get(clipboard, sizeof(clipboard)))
+				text_field_insert(clipboard);
+		}
+		else if ((unsigned char)key.ascii_code >= ' ' && (unsigned char)key.ascii_code <= '~')
+		{
+			char character[2] = { key.ascii_code, 0 };
+
+			text_field_insert(character);
+		}
+	}
+}
+
+/* Community Maps draws its own field. The menu still owns typing, paste
+and the platform keyboard for its lifetime. */
+char const *mods_search_field(struct widget_instance *list, char const *query, short length)
+{
+	if (!text_field_editing(list))
+		text_field_begin(list, query, length, menu_community_query);
+	text_field_read();
+	return text_field.text;
+}
+
+void mods_search_key(char key)
+{
+	char character[2] = { key, 0 };
+
+	if (text_field.done != menu_community_query)
+		return;
+	if (key)
+		text_field_insert(character);
+	else if (*text_field.text)
+		text_field.text[strlen(text_field.text) - 1] = 0;
+}
+
+void mods_search_end(boolean keep)
+{
+	if (text_field.done == menu_community_query)
+		text_field_end(keep);
+}
+
 /* the keys typed since the last frame, and the field shown (a caret
 blinking while it is edited) */
 
@@ -3888,32 +3945,7 @@ static void text_field_show(struct widget_instance *value, char const *text, boo
 
 	if (editing)
 	{
-		struct key_stroke key;
-
-		text_field_shown_time = system_milliseconds();
-		while (input_get_key(&key))
-		{
-			size_t length = strlen(text_field.text);
-
-			if (key.key_code == _key_backspace)
-			{
-				if (length)
-					text_field.text[length - 1] = 0;
-			}
-			else if (TEST_FLAG(key.modifier_flags, KEY_MODIFIER_CONTROL_BIT) && key.key_code == _key_v)
-			{
-				char clipboard[TEXT_FIELD_LENGTH];
-
-				if (platform_clipboard_get(clipboard, sizeof(clipboard)))
-					text_field_insert(clipboard);
-			}
-			else if ((unsigned char)key.ascii_code >= ' ' && (unsigned char)key.ascii_code <= '~')
-			{
-				char character[2] = { key.ascii_code, 0 };
-
-				text_field_insert(character);
-			}
-		}
+		text_field_read();
 		text = text_field.text;
 	}
 	for (index = 0; text[index] && index < TEXT_FIELD_LENGTH; index++)
@@ -3944,6 +3976,7 @@ static void multiplayer_mode_set(struct widget_instance *widget)
 	multiplayer.mode =
 		(strstr(name, "create_inter") || (spv3_mode_active() && strstr(name, "coop_item"))) ?
 			_multiplayer_mode_host_internet :
+		strstr(name, "create_split") ? _multiplayer_mode_split_screen :
 		strstr(name, "create_lan") ? _multiplayer_mode_host_lan :
 		strstr(name, "join_lan") ? _multiplayer_mode_lan :
 		strstr(name, "join_direct") ? _multiplayer_mode_direct_link : _multiplayer_mode_server_browser;
@@ -3967,20 +4000,37 @@ static boolean multiplayer_player(short controller)
 }
 
 /* Create Game's ("join controller to mp game", first): player 1 in, and
-the server made: an internet one (an invite, Discord) or a LAN one */
+the server made for internet play, LAN or split screen */
 static boolean multiplayer_host(struct widget_instance *widget, struct event_record *event, short controller,
 	boolean *widget_deleted)
 {
+	char const *map_name;
+
 	multiplayer_mode_set(widget);
 	if (!multiplayer_player(controller))
 		return FALSE;
+	/* The server advertises the previous map before the picker opens.
+	Let the playlist use its default if that map has been removed. */
+	map_name = main_get_multiplayer_map_name();
+	if (custom_edition_level_name(map_name))
+	{
+		char path[256];
+
+		custom_edition_maps_look_again();
+		if (!halo_custom_edition_tag_cache() || !custom_edition_map_file_named(map_name, path))
+			main_set_multiplayer_map_name("");
+	}
 	p2p_set_hosting_allowed(multiplayer.mode == _multiplayer_mode_host_internet);
 	/* (in the server browser, if PUBLIC: Server Setup's LISTING, which a
 	new game starts with as network.host_public says) */
 	multiplayer.game_private = !config_boolean("network.host_public");
 	p2p_set_hosting_public(multiplayer.mode == _multiplayer_mode_host_internet && !multiplayer.game_private);
 	multiplayer.cooperative_maximum_players_set = FALSE;
-	return ui_widget_port_host(widget, event, widget_deleted);
+	if (ui_widget_port_host(widget, event, widget_deleted, multiplayer.mode == _multiplayer_mode_split_screen))
+		return TRUE;
+	if (multiplayer.mode == _multiplayer_mode_split_screen)
+		player_ui_local_player_left_multiplayer_game(controller);
+	return FALSE;
 }
 
 static boolean spv3_coop_mp_open(struct widget_instance *widget, struct event_record *event, short controller,
@@ -4025,7 +4075,7 @@ static short map_step_count(void)
 		return spv3_maps_campaign_group_count(
 			(enum spv3_campaign_group)PIN(map_list.spv3_camp_group, 0, _spv3_camp_group_count - 1));
 	}
-	return map_kind_count(map_list.kind, map_list.map_count);
+	return map_kind_count(map_list.kind, map_list.map_count, FALSE);
 }
 
 /* opens a step at the entry given */
@@ -4036,7 +4086,7 @@ static void map_step_open(struct widget_instance *list, short step, short entry)
 	map_list.step = step;
 	count = map_step_count();
 	map_list.chosen = (short)PIN(entry, 0, MAX(count - 1, 0));
-	map_list.first = map_kind_first(map_list.chosen, count, menu_map_selection_rows());
+	map_list.first = step == MAP_STEP_DIFFICULTIES ? 0 : map_kind_first(map_list.chosen, count, menu_map_selection_rows());
 	map_kind_focus(list, map_list.first, map_list.chosen);
 }
 
@@ -4406,6 +4456,8 @@ static boolean map_list_initialize(struct widget_instance *list)
 	{
 		map_list.kind = MAP_KIND_CUSTOM_MULTIPLAYER;
 		last_used -= xbox_multiplayer_map_count(map_list.map_count);
+		custom_edition_browser_open(&custom_host_browsers[FALSE], FALSE, last_used);
+		last_used = custom_host_browsers[FALSE].chosen;
 	}
 	map_step_open(list, MAP_STEP_MAPS, last_used);
 	if (map_kind_mcc(mcc_kind) && (map_list.hosting || mcc_kind == MAP_KIND_MCC_MULTIPLAYER))
@@ -4602,6 +4654,7 @@ difficulties, or the level at the difficulty chosen. FALSE stays on the Map
 screen (the gametypes open on TRUE). */
 static boolean map_list_choose(struct widget_instance *list, boolean *widget_deleted)
 {
+	struct custom_edition_map_browser *browser;
 	short chosen;
 
 	map_list_update(list);
@@ -4673,7 +4726,7 @@ static boolean map_list_choose(struct widget_instance *list, boolean *widget_del
 	if (map_list.step == MAP_STEP_DIFFICULTIES)
 	{
 		char const *map_name = map_list.kind == MAP_KIND_SINGLEPLAYER ? main_get_solo_level_name(map_list.level) :
-			custom_map_level_name(map_list.kind, map_list.level);
+			custom_edition_maps_level_name(map_kind_display_index(map_list.kind, map_list.level, FALSE));
 
 		/* the co-op game set up, then Server Setup in the gametypes' place */
 		if (!ui_widget_port_cooperative_level_choose(map_name, chosen))
@@ -4684,8 +4737,23 @@ static boolean map_list_choose(struct widget_instance *list, boolean *widget_del
 	multiplayer maps) */
 	if (map_list.kind == MAP_KIND_MULTIPLAYER)
 		return forge_sidecar_choose_multiplayer_map(chosen);
-	if (map_list.kind == MAP_KIND_CUSTOM_MULTIPLAYER)
-		return forge_sidecar_choose_multiplayer_map((short)(xbox_multiplayer_map_count(map_list.map_count) + chosen));
+	browser = custom_browser(map_list.kind, FALSE);
+	if (browser)
+	{
+		if (custom_edition_browser_enter(browser, chosen))
+		{
+			map_step_open(list, MAP_STEP_MAPS, browser->chosen);
+			ui_play_audio_feedback_sound(SOUND_FORWARD);
+			return FALSE;
+		}
+		if (map_list.kind == MAP_KIND_CUSTOM_MULTIPLAYER)
+		{
+			short index = custom_edition_browser_map(browser, chosen);
+
+			return index != NONE && forge_sidecar_choose_multiplayer_map(
+				(short)(xbox_multiplayer_map_count(map_list.map_count) + index));
+		}
+	}
 	ui_play_audio_feedback_sound(SOUND_FORWARD);
 	map_list.level = chosen;
 	map_step_open(list, MAP_STEP_DIFFICULTIES, (short)PIN(main_get_difficulty(), 0, NUMBER_OF_GAME_DIFFICULTY_LEVELS - 1));
@@ -4696,6 +4764,8 @@ static boolean map_list_choose(struct widget_instance *list, boolean *widget_del
 level, else out of the Map screen */
 static boolean map_list_back(struct widget_instance *list, boolean *widget_deleted)
 {
+	struct custom_edition_map_browser *custom = custom_browser(map_list.kind, FALSE);
+
 	if (map_kind_mcc(map_list.kind) && mcc_host_list.step == MAP_STEP_DIFFICULTIES)
 	{
 		mcc_host_list.step = MAP_STEP_MAPS;
@@ -4785,6 +4855,21 @@ static boolean map_list_back(struct widget_instance *list, boolean *widget_delet
 		map_step_open(list, MAP_STEP_MAPS, map_list.level);
 		return TRUE;
 	}
+	if (custom && custom_edition_browser_back(custom))
+	{
+		map_step_open(list, MAP_STEP_MAPS, custom->chosen);
+		return TRUE;
+	}
+	/* (the gametype editor also runs "mp type menu initialize". Only leaving
+	the map picker ends setup. Keep the active profile for the next game.) */
+	if (network_game_is_splitscreen_local())
+	{
+		short controller;
+
+		for (controller = 0; controller < MAXIMUM_LOCAL_PLAYERS; controller++)
+			player_ui_local_player_left_multiplayer_game(controller);
+		game_function("shutdown network game", list, NULL, widget_deleted);
+	}
 	ui_widget_port_go_back(list);
 	*widget_deleted = TRUE;
 	return TRUE;
@@ -4839,8 +4924,50 @@ static boolean map_selection_difficulty(boolean solo)
 static boolean player_selection_screen(struct widget_instance *screen)
 {
 	return screen && screen->name && (!strcmp(screen->name, "color_select_screen") ||
-		!strcmp(screen->name, "player_profile_manager_screen") || !strcmp(screen->name, "player_2_profile_screen") ||
+		!strcmp(screen->name, "player_profile_manager_screen") || !strcmp(screen->name, "profile_to_edit_screen") ||
+		!strcmp(screen->name, "player_2_profile_screen") ||
 		!strcmp(screen->name, "player_profile_screen")) && pc_menu_tag(screen->definition_tag_index);
+}
+
+static boolean xbox_card_screen(struct widget_instance *screen)
+{
+	if (!screen || !screen->name || !menu_xbox_selection())
+		return FALSE;
+	if (!strcmp(screen->name, "player_profile_manager"))
+		screen = screen->focused_child;
+	return player_selection_screen(screen) || (pc_menu_map_selection_active(screen) &&
+		(gametype_selection_screen(screen) || !map_selection_difficulty(!strcmp(screen->name, "solo_level_select_screen"))));
+}
+
+/* the Xbox legends are also the buttons' mouse targets */
+static short xbox_selection_prompt_bounds(struct widget_instance *widget, rectangle2d *bounds)
+{
+	struct widget_instance *bar = widget->parent;
+	char const *name;
+	short button;
+
+	if (!widget->name || !bar || !bar->name || !bar->parent || !xbox_card_screen(bar->parent->parent))
+		return NONE;
+	name = bar->name;
+	if (strcmp(name, "profile_manager_button_bar") && strcmp(name, "playlist_button_bar") &&
+		strcmp(name, "player_2_button_bar") && strcmp(name, "color_select_button_bar") &&
+		strcmp(name, "gametype_select_button_bar") && strcmp(name, "solo_level_select_button_bar") &&
+		strcmp(name, "mp_map_select_button_bar"))
+		return NONE;
+	if (strstr(widget->name, "button_new"))
+		button = BUTTON_Y;
+	else if (strstr(widget->name, "button_delete"))
+		button = BUTTON_X;
+	else
+		button = !strcmp(widget->name, "common_button_back") ? BUTTON_B : BUTTON_A;
+	switch (button)
+	{
+	case BUTTON_Y: set_rectangle2d(bounds, 75, 411, 241, 443); break;
+	case BUTTON_X: set_rectangle2d(bounds, 247, 411, 359, 443); break;
+	case BUTTON_B: set_rectangle2d(bounds, !strcmp(name, "color_select_button_bar") ? 343 : 367, 411, 467, 443); break;
+	case BUTTON_A: set_rectangle2d(bounds, 470, 411, 607, 443); break;
+	}
+	return button;
 }
 
 /* other lists share the item tags but keep their original bounds */
@@ -4848,8 +4975,14 @@ void pc_menu_map_selection_hit_bounds(struct widget_instance *widget, rectangle2
 {
 	struct widget_instance *list = widget->parent;
 
-	if (!list || !list->name || !widget->name || strncmp(widget->name, "list_item_", 10))
+	if (!list || !list->name || !widget->name)
 		return;
+	if (strncmp(widget->name, "list_item_", 10))
+	{
+		if (menu_xbox_selection())
+			xbox_selection_prompt_bounds(widget, bounds);
+		return;
+	}
 	if (player_selection_screen(list->parent))
 		menu_player_selection_bounds(sibling_index(widget), bounds);
 	else if (pc_menu_map_selection_active(list->parent))
@@ -4889,6 +5022,11 @@ static boolean map_selection_change(struct widget_instance *screen, boolean cate
 			mcc_map_browser_open(&mcc_solo_browser, TRUE);
 			mcc_browser_focus(list, &mcc_solo_browser, &mcc_solo_list.first, &mcc_solo_list.chosen);
 		}
+		else if (kind == MAP_KIND_CUSTOM_SINGLEPLAYER)
+		{
+			custom_edition_browser_open(&custom_solo_browser, TRUE, NONE);
+			custom_solo_focus(list);
+		}
 		else
 		{
 			level_list.first = level_list.chosen = 0;
@@ -4898,6 +5036,8 @@ static boolean map_selection_change(struct widget_instance *screen, boolean cate
 	}
 	else
 	{
+		struct custom_edition_map_browser *browser = custom_browser(kind, FALSE);
+
 		map_list.kind = kind;
 		map_list.step = MAP_STEP_MAPS;
 		if (map_kind_mcc(kind))
@@ -4907,6 +5047,11 @@ static boolean map_selection_change(struct widget_instance *screen, boolean cate
 			mcc_map_browser_open(&mcc_host_browsers[mcc_host_list.campaign], mcc_host_list.campaign);
 			mcc_browser_focus(list, &mcc_host_browsers[mcc_host_list.campaign],
 				&mcc_host_list.first, &mcc_host_list.chosen);
+		}
+		else if (browser)
+		{
+			custom_edition_browser_open(browser, kind == MAP_KIND_CUSTOM_SINGLEPLAYER, NONE);
+			map_step_open(list, MAP_STEP_MAPS, browser->chosen);
 		}
 		else
 			map_step_open(list, MAP_STEP_MAPS, 0);
@@ -4920,6 +5065,30 @@ boolean pc_menu_map_selection_click(struct widget_instance *screen, short x, sho
 {
 	short category, tab;
 	boolean gametype, categories;
+
+	if (pc_menu_mods_active(screen))
+	{
+		short page;
+
+		if (menu_mods_community())
+			return menu_community_click(x, y);
+		page = menu_mods_page(x, y, (short)port_mods_count());
+		return page && mods_scroll(screen, page, TRUE, FALSE);
+	}
+
+	if (xbox_card_screen(screen))
+	{
+		short side;
+
+		for (side = 0; side < 2; side++)
+		{
+			rectangle2d bounds;
+
+			menu_selection_arrow_bounds(side, &bounds);
+			if (x >= bounds.x0 && x < bounds.x1 && y >= bounds.y0 && y < bounds.y1)
+				return pc_menu_map_selection_scroll(screen, side ? -1 : 1);
+		}
+	}
 
 	if (!pc_menu_map_selection_active(screen))
 		return FALSE;
@@ -4963,7 +5132,7 @@ static boolean map_selection_move(struct widget_instance *screen, short delta, b
 
 		first = mcc ? &mcc_solo_list.first : &level_list.first;
 		chosen = mcc ? mcc_solo_list.chosen : level_list.chosen;
-		count = mcc ? mcc_solo_browser.count : map_kind_count(level_list.kind, 0);
+		count = mcc ? mcc_solo_browser.count : map_kind_count(level_list.kind, 0, TRUE);
 	}
 	else if (map_kind_mcc(map_list.kind))
 	{
@@ -4985,7 +5154,8 @@ static boolean map_selection_move(struct widget_instance *screen, short delta, b
 	if (!wheel && (chosen + delta < 0 || chosen + delta >= count))
 		return FALSE;
 	chosen = (short)PIN(chosen + delta, 0, count - 1);
-	*first = map_kind_scroll(*first, chosen, count);
+	*first = !gametype_selection_screen(screen) && map_selection_difficulty(solo) ? 0 :
+		map_kind_scroll(*first, chosen, count);
 	map_kind_focus(list, *first, chosen);
 	ui_play_audio_feedback_sound(SOUND_CURSOR);
 	return TRUE;
@@ -4993,6 +5163,8 @@ static boolean map_selection_move(struct widget_instance *screen, short delta, b
 
 boolean pc_menu_map_selection_scroll(struct widget_instance *screen, short steps)
 {
+	if (pc_menu_mods_active(screen))
+		return menu_mods_community() ? menu_community_scroll(steps) : mods_scroll(screen, -(long)steps, FALSE, TRUE);
 	if (screen && screen->name && !strcmp(screen->name, "player_profile_manager"))
 		screen = screen->focused_child;
 	if (player_selection_screen(screen))
@@ -5000,7 +5172,7 @@ boolean pc_menu_map_selection_scroll(struct widget_instance *screen, short steps
 		struct widget_instance *list = screen->focused_child;
 		boolean colors = !strcmp(screen->name, "color_select_screen");
 		short *first = colors ? &color_list.first : &profile_list.first;
-		short count = colors ? COLOR_COUNT : profile_list.count + 1;
+		short count = colors ? COLOR_COUNT : profile_item_count();
 		short *chosen = colors ? &color_list.color : &profile_list.chosen;
 
 		if (!list || !list->child)
@@ -5017,6 +5189,11 @@ boolean pc_menu_map_selection_scroll(struct widget_instance *screen, short steps
 
 boolean pc_menu_map_selection_button(struct widget_instance *screen, short button)
 {
+	if (pc_menu_mods_active(screen))
+		return mods_direction(screen, button);
+	if ((button == _gamepad_binary_button_dpad_left || button == _gamepad_binary_button_dpad_right) &&
+		xbox_card_screen(screen))
+		return pc_menu_map_selection_scroll(screen, button == _gamepad_binary_button_dpad_left ? 1 : -1);
 	if (!pc_menu_map_selection_active(screen))
 		return FALSE;
 	switch (button)
@@ -5034,26 +5211,33 @@ boolean pc_menu_map_selection_button(struct widget_instance *screen, short butto
 	return FALSE;
 }
 
-static void map_selection_description(struct map_selection_view *view)
+static void map_folder_title(struct map_selection_view *view)
+{
+	short length = (short)ustrlen(view->title);
+
+	if (length >= 2 && view->title[0] == L'[' && view->title[length - 1] == L']')
+	{
+		memmove(view->title, view->title + 1, (length - 2) * sizeof(wchar_t));
+		view->title[length - 2] = 0;
+	}
+}
+
+static void map_selection_description(struct map_selection_view *view, short row,
+	struct custom_edition_map_browser const *custom)
 {
 	wchar_t const *words = NULL;
-	short index = view->selected == NONE ? NONE : view->pictures[view->selected];
+	short index = row == NONE ? NONE : view->pictures[row];
 
 	if (view->browser)
 	{
 		char author[WORKSHOP_AUTHORS_NAME_SIZE];
+		short entry = index;
 
-		index = mcc_map_browser_index(view->browser, index);
+		index = mcc_map_browser_index(view->browser, entry);
 		if (index == NONE)
 		{
-			short length = (short)ustrlen(view->title);
-
-			if (length >= 2 && view->title[0] == L'[' && view->title[length - 1] == L']')
-			{
-				memmove(view->title, view->title + 1, (length - 2) * sizeof(wchar_t));
-				view->title[length - 2] = 0;
-			}
-			mcc_folder_help_text(view->browser, view->description, MCC_FOLDER_HELP_LENGTH);
+			map_folder_title(view);
+			mcc_folder_help_text(view->browser, entry, view->description, MCC_FOLDER_HELP_LENGTH);
 			return;
 		}
 		words = mcc_maps_description(index);
@@ -5078,9 +5262,14 @@ static void map_selection_description(struct map_selection_view *view)
 				view->finished[marker] = (flags & (1u << (marker + 1))) != 0;
 		}
 	}
-	else if (view->selected == NONE)
+	else if (row == NONE)
 		words = L"No maps found in this category.";
-	else if (view->format == P2P_MAP_CE)
+	else if (custom && view->first + row < custom->folder_count)
+	{
+		map_folder_title(view);
+		words = L"Open this folder to choose a map.";
+	}
+	else if (custom)
 		words = custom_edition_maps_description(index);
 	else
 	{
@@ -5128,6 +5317,8 @@ static void map_selection_draw_list(struct widget_instance *list, point2d offset
 	struct map_selection_view view = { 0 };
 	short kind = solo ? level_list.kind : map_list.kind;
 	short chosen = solo ? level_list.chosen : map_list.chosen;
+	struct custom_edition_map_browser *custom = custom_browser(kind, solo);
+	boolean cards = menu_xbox_selection();
 
 	view.solo = solo;
 	view.campaign = map_kind_singleplayer(kind);
@@ -5147,6 +5338,8 @@ static void map_selection_draw_list(struct widget_instance *list, point2d offset
 		menu_map_difficulty_draw(chosen, offset);
 		return;
 	}
+	if (cards)
+		visible_set(named(description, "current_profile_name", 0), FALSE);
 	selection_rows(list, &view, chosen);
 	for (row = 0; row < view.count; row++)
 	{
@@ -5155,10 +5348,25 @@ static void map_selection_draw_list(struct widget_instance *list, point2d offset
 		if (solo && kind == MAP_KIND_SINGLEPLAYER &&
 			(entry >= NUMBER_OF_SINGLE_PLAYER_LEVELS || !campaign.levels[entry].available))
 			entry = LEVEL_UNAVAILABLE;
-		view.pictures[row] = map_kind_display_index(kind, entry);
+		/* A folder can show its first map's preview without selecting it. */
+		if (custom && entry < custom->folder_count)
+			view.pictures[row] = custom_edition_maps_display_index_of(custom->campaign, custom->entries[entry]);
+		else
+			view.pictures[row] = map_kind_display_index(kind, entry, solo);
 	}
-	map_selection_description(&view);
+	if (!cards || !view.count)
+		map_selection_description(&view, view.selected, custom);
 	menu_map_selection_draw(&view, offset);
+	if (cards)
+	{
+		for (row = 0; row < view.count; row++)
+		{
+			view.description[0] = view.publisher[0] = 0;
+			memset(view.finished, 0, sizeof(view.finished));
+			map_selection_description(&view, row, custom);
+			menu_map_card_draw(&view, row, offset);
+		}
+	}
 }
 
 static void player_selection_draw(struct widget_instance *list, point2d offset, boolean profiles)
@@ -5166,7 +5374,8 @@ static void player_selection_draw(struct widget_instance *list, point2d offset, 
 	struct player_selection_view view = { 0 };
 	struct widget_instance *row;
 	short first = profiles ? profile_list.first : color_list.first;
-	short rows = menu_player_selection_rows();
+	short i, rows = menu_player_selection_rows();
+	boolean cards = rows == XBOX_SELECTION_CARDS;
 
 	view.profiles = profiles;
 	view.selected = (profiles ? profile_list.chosen : color_list.color) - first;
@@ -5187,20 +5396,24 @@ static void player_selection_draw(struct widget_instance *list, point2d offset, 
 			view.colors[view.count] = NONE;
 		view.count++;
 	}
-	if (profiles && profile_list.chosen < profile_list.count)
+	for (i = 0; profiles && i < view.count && first + i < profile_list.count; i++)
 	{
 		struct widget_instance *description = list->parameters.list.extended_description;
-		struct player_profile *chosen = &profile_list.profiles[profile_list.chosen];
+		struct player_profile *chosen = &profile_list.profiles[first + i];
 		short level, difficulty;
 
-		view.controls = ui_widget_port_editor_text(named(description, "joystick_controls", 0),
+		if (!cards && i != view.selected)
+			continue;
+		view.controls[i] = ui_widget_port_editor_text(named(description, "joystick_controls", 0),
 			chosen->controller_settings.invert_look ? 1 : 0);
-		view.level = ui_widget_port_editor_text(named(description, "current_level", 0),
+		view.level[i] = ui_widget_port_editor_text(named(description, "current_level", 0),
 			(short)PIN(chosen->last_single_player_map_played, 0, NUMBER_OF_SINGLE_PLAYER_LEVELS - 1));
 		player_profile_get_highest_completed_solo_level(chosen, &level, &difficulty);
 		if (level != NONE)
-			view.difficulty = ui_widget_port_editor_text(named(description, "skill_level", 0), difficulty);
+			view.difficulty[i] = ui_widget_port_editor_text(named(description, "skill_level", 0), difficulty);
 	}
+	if (cards)
+		visible_set(named(list->parameters.list.extended_description, "current_profile_name", 0), FALSE);
 	menu_player_selection_draw(&view, offset);
 }
 
@@ -5208,12 +5421,27 @@ boolean pc_menu_map_selection_draw(struct widget_instance *widget, point2d offse
 {
 	struct widget_instance *parent = widget->parent;
 
+	if (community_download_screen(widget))
+	{
+		menu_community_join_draw(widget, offset, controller_of(widget));
+		return TRUE;
+	}
 	if (!parent || !widget->name)
 		return FALSE;
+	if (pc_menu_mods_active(parent))
+	{
+		if (!strcmp(widget->name, "mods_list"))
+			mods_draw(widget, offset);
+		else if (!strcmp(widget->name, "header_mods"))
+			return menu_mods_header(offset);
+		return TRUE;
+	}
 	if (!strncmp(widget->name, "list_item_", 10))
 		return pc_menu_map_selection_active(parent->parent) || player_selection_screen(parent->parent);
 	if (player_selection_screen(parent))
 	{
+		if (!strcmp(parent->name, "profile_to_edit_screen") && !strcmp(widget->name, "header_select_profile"))
+			return menu_selection_header(widget->name, offset);
 		if (widget->child && widget->child->name && !strcmp(widget->child->name, "list_item_0"))
 			player_selection_draw(widget, offset, strcmp(parent->name, "color_select_screen") != 0);
 		return !strcmp(widget->name, "sel_list_desc_bkd");
@@ -5225,7 +5453,7 @@ boolean pc_menu_map_selection_draw(struct widget_instance *widget, point2d offse
 		menu_map_difficulty_header(offset);
 		return TRUE;
 	}
-	if (!strcmp(widget->name, "sel_list_desc_bkd"))
+	if (!strcmp(widget->name, "sel_list_desc_bkd") || (menu_xbox_selection() && menu_selection_header(widget->name, offset)))
 		return TRUE;
 	if (!strcmp(widget->name, "gametype_select_list_2") || !strcmp(widget->name, "playlist_select_list"))
 		gametype_selection_draw(widget, offset);
@@ -5339,7 +5567,7 @@ static void gametype_bank_read(short bank)
 	short index;
 
 	multiplayer.bank_shown = bank;
-	multiplayer.rules_entry = NONE;
+	memset(multiplayer.rules_entry, 0xFF, sizeof(multiplayer.rules_entry));
 	multiplayer.bank_count = 0;
 	for (index = 0; index < multiplayer.gametype_count; index++)
 	{
@@ -5608,12 +5836,13 @@ static boolean gametype_selection_change(struct widget_instance *list, short tab
 }
 
 /* the tag's line breaks within each rule are for the original narrow text box */
-static void gametype_selection_rules(struct map_selection_view *view, wchar_t const *rules)
+static void gametype_selection_rules(struct map_selection_view *view, wchar_t const *name, wchar_t const *rules)
 {
 	short used = 0;
-	size_t title = ustrlen(view->title);
+	size_t title = name ? ustrlen(name) : 0;
 
-	if (title && !memcmp(view->title, rules, title * sizeof(wchar_t)) && rules[title] == L'\r')
+	if (title && title < GAMETYPE_DESCRIPTION_LENGTH && rules[title] == L'\r' &&
+		!memcmp(name, rules, title * sizeof(wchar_t)))
 		rules += title;
 	while (*rules && used < NUMBEROF(view->description) - 3)
 	{
@@ -5636,7 +5865,8 @@ static void gametype_selection_draw(struct widget_instance *list, point2d offset
 {
 	struct map_selection_view view = { 0 };
 	short chosen = multiplayer.gametype_chosen;
-	boolean strip = menu_map_selection_rows() < GAMETYPE_ROWS;
+	short rows = menu_map_selection_rows();
+	boolean cards = rows == XBOX_SELECTION_CARDS;
 	short row;
 
 	view.gametype = TRUE;
@@ -5648,7 +5878,7 @@ static void gametype_selection_draw(struct widget_instance *list, point2d offset
 	{
 		short slot = multiplayer.bank[view.first + row];
 
-		if (multiplayer.gametype_frames[slot] == NONE && (strip || row == view.selected))
+		if (multiplayer.gametype_frames[slot] == NONE && (rows < GAMETYPE_ROWS || row == view.selected))
 		{
 			struct game_variant variant;
 
@@ -5657,24 +5887,35 @@ static void gametype_selection_draw(struct widget_instance *list, point2d offset
 		}
 		view.pictures[row] = multiplayer.gametype_frames[slot];
 	}
-	if (view.selected >= 0 && view.selected < view.count)
-	{
-		if (multiplayer.rules_entry != chosen)
-		{
-			gametype_rules_text(multiplayer.gametypes[multiplayer.bank[chosen]],
-				multiplayer.rules, NUMBEROF(multiplayer.rules));
-			multiplayer.rules_entry = chosen;
-		}
-		view.locked = !strcmp(list->name, "playlist_select_list") &&
-			((unsigned long)multiplayer.gametypes[multiplayer.bank[chosen]] & PLAYLIST_READ_ONLY_BIT) != 0;
-		gametype_selection_rules(&view, multiplayer.rules);
-	}
-	else
+	if (view.selected < 0 || view.selected >= view.count)
 	{
 		view.selected = NONE;
 		ustrncpy(view.description, L"No gametypes in this category.", NUMBEROF(view.description) - 1);
+		menu_map_selection_draw(&view, offset);
+		return;
 	}
-	menu_map_selection_draw(&view, offset);
+	if (cards)
+		menu_map_selection_draw(&view, offset);
+	for (row = cards ? 0 : view.selected; row < view.count; row++)
+	{
+		short entry = view.first + row;
+		short slot = entry % XBOX_SELECTION_CARDS;
+		long profile = multiplayer.gametypes[multiplayer.bank[entry]];
+
+		if (multiplayer.rules_entry[slot] != entry)
+		{
+			gametype_rules_text(profile, multiplayer.rules[slot], GAMETYPE_DESCRIPTION_LENGTH);
+			multiplayer.rules_entry[slot] = entry;
+		}
+		view.locked = !strcmp(list->name, "playlist_select_list") && ((unsigned long)profile & PLAYLIST_READ_ONLY_BIT) != 0;
+		gametype_selection_rules(&view, view.names[row], multiplayer.rules[slot]);
+		if (!cards)
+		{
+			menu_map_selection_draw(&view, offset);
+			return;
+		}
+		menu_map_card_draw(&view, row, offset);
+	}
 }
 
 /* "gt select list update": the bank shown, its rows (from the second), and
@@ -5885,8 +6126,9 @@ tools/port_settings.py) */
 #define MAP_SHARE_OPTIONS_HELP 15
 /* (LISTING's PUBLIC on a machine with a publisher key: server_master.c) */
 #define SERVER_LISTING_PUBLISHER_HELP 16
-#define COOPERATIVE_FIREFIGHT_OPTIONS_HELP 17
-#define COOPERATIVE_SPV3_SKULLS_HELP 18
+#define SPLIT_SCREEN_NAME_HELP 17
+#define COOPERATIVE_FIREFIGHT_OPTIONS_HELP 18
+#define COOPERATIVE_SPV3_SKULLS_HELP 19
 
 enum { SPV3_SKULL_UI_ROWS = 16 };
 
@@ -6402,8 +6644,12 @@ static void server_settings_update(struct widget_instance *list)
 	struct widget_instance *spinner = named(list, "max_players_spinner", 0);
 	struct widget_instance *row = named(list, "op_server_name", 0);
 	char text[TEXT_FIELD_LENGTH];
+	boolean local = multiplayer.mode == _multiplayer_mode_split_screen;
 
-	if (spinner)
+	visible_set(named(list, "op_max_players", 0), !local);
+	visible_set(named(list, "op_invite", 0), !local);
+	visible_set(named(list, "op_map_share_options", 0), !local);
+	if (spinner && !local)
 		*server_settings_maximum_players_index() = (short)PIN(spinner->parameters.list.selected_index, 0,
 			NUMBEROF(maximum_players) - 1);
 	text_set(named(list, "button_ok", 0), server_settings_from_lobby ? L"APPLY" : L"START GAME");
@@ -6445,7 +6691,9 @@ static void server_settings_update(struct widget_instance *list)
 				spv3_skulls_summary_text(spv3_firefight, skulls_text, NUMBEROF(skulls_text));
 				text_set(named(list, "spv3_skulls_value", 0), skulls_text);
 			}
-			if (help && list->focused_child == named(list, "op_coop_options", 0))
+			if (local && help && list->focused_child == named(list, "op_server_name", 0))
+				help->parameters.text_box.string_list_index = SPLIT_SCREEN_NAME_HELP;
+			else if (help && list->focused_child == named(list, "op_coop_options", 0))
 				help->parameters.text_box.string_list_index = COOPERATIVE_OPTIONS_HELP;
 			else if (help && list->focused_child == named(list, "op_voice_options", 0))
 				help->parameters.text_box.string_list_index = COOPERATIVE_VOICE_OPTIONS_HELP;
@@ -6573,7 +6821,9 @@ static boolean server_start(struct widget_instance *widget, boolean *widget_dele
 
 	if (text_field_editing(NULL))
 		text_field_end(TRUE);
+	/* (a LAN game's player limit must not keep a local controller or bot out) */
 	network_game_server_port_set_settings(multiplayer.game_name,
+		multiplayer.mode == _multiplayer_mode_split_screen ? HALO_PORT_MAXIMUM_NETWORK_PLAYERS :
 		maximum_players[PIN(*server_settings_maximum_players_index(), 0, NUMBEROF(maximum_players) - 1)]);
 	/* (its listing's password: a PUBLIC internet game's, else none) */
 	p2p_set_hosting_password(multiplayer.mode == _multiplayer_mode_host_internet && !server_settings_private() ?
@@ -7265,6 +7515,7 @@ static void browser_stop_join(void)
 /* "gamespy screen dispose" */
 static void lobby_browser_end(void)
 {
+	menu_map_previews_dispose(MENU_PREVIEW_BROWSER);
 	browser_stop_join();
 	if (multiplayer.mode == _multiplayer_mode_server_browser)
 		p2p_lobby_browse(FALSE);
@@ -7351,6 +7602,13 @@ static char const *browser_map_level(char const *map, int format)
 	if (format == P2P_MAP_MCC)
 		return NULL;
 	return map;
+}
+
+/* the internet listing can end in the middle of a name. Only use a
+complete CE filename for a picture, never a remembered format or title */
+static char const *browser_ce_preview(char const *map, int format)
+{
+	return format == P2P_MAP_CE && strlen(map) < P2P_LISTING_MAP_SIZE ? map : NULL;
 }
 
 static int lobby_browser_map_state(char const *map, int format)
@@ -8058,6 +8316,8 @@ static void browser_details(struct browser_view *view, unsigned long now, int st
 		if (masters_down)
 			browser_word(_browser_word_masters_down, view->reason, length);
 		view->map = game->local ? game->local->level : browser_map_level(game->map, game->map_format);
+		view->ce_map = game->local ? menu_ce_preview_name(view->map) :
+			browser_ce_preview(game->map, game->map_format);
 		view->mode = !game->engine_type ? L"CO-OP CAMPAIGN" :
 			game->engine_type == 1 && !game->kind ? L"CAPTURE THE FLAG" :
 			game->engine_type == 2 && !game->kind && game->has_teams ? L"TEAM SLAYER" :
@@ -9415,12 +9675,62 @@ short menu_functions_glyph_button(struct widget_instance *widget, short native)
 static boolean join4_text(struct widget_instance *widget, rectangle2d const *bounds);
 static void join4_footer(struct widget_instance *widget, rectangle2d const *bounds);
 
-boolean menu_functions_glyph_text(struct widget_instance *widget, rectangle2d const *bounds)
+/* the list gives focus to the row. Only its first child is the label */
+static boolean menu_option_label(struct widget_instance *widget, rectangle2d const *bounds)
+{
+	struct widget_instance *parent = widget->parent, *list = parent->parent;
+	rectangle2d label, row;
+	real_rectangle2d capitals;
+	short ignored;
+	real middle, y;
+
+	if (!list || parent->child != widget || strncmp(parent->name, "op_", 3) ||
+		!list->name || !strstr(list->name, "_menu") || !pc_menu_tag(widget->definition_tag_index))
+		return FALSE;
+	/* (the text offset moves only the top of the box. Its bottom
+	still gives the row origin, even for Display's shorter rows) */
+	pc_menu_widget_text_bounds(widget->definition_tag_index, &label, &ignored);
+	pc_menu_widget_text_bounds(parent->definition_tag_index, &row, &ignored);
+	middle = bounds->y1 - label.y1 - widget->vertical_offset + (row.y0 + row.y1) * 0.5f;
+	rasterizer_unicode_string_ink_bounds(bounds, L"H", &capitals);
+	y = middle - (capitals.y0 + capitals.y1) * 0.5f;
+	if (list->focused_child == parent)
+		menu_draw_selected_text(bounds, widget->parameters.text_box.text, 1.0f, 0, y);
+	else
+		rasterizer_draw_unicode_string_offset(bounds, widget->parameters.text_box.text, 0, y);
+	return TRUE;
+}
+
+boolean menu_functions_glyph_text(struct widget_instance *widget, rectangle2d const *bounds,
+	struct widget_instance const *message)
 {
 	struct widget_instance *parent = widget->parent;
 
 	if (!parent || !parent->name)
 		return FALSE;
+	/* (display_error puts the error code in the first text box and
+	places the dismiss label to the right of the dialog) */
+	if (parent->parent && parent->parent->widget_is_error_dialog && widget->name &&
+		!strcmp(widget->name, "=dismiss") && parent->child && parent->child->type == 1)
+	{
+		short code = parent->child->parameters.text_box.string_list_index;
+		rectangle2d footer = *bounds;
+
+		/* Port messages borrow a saved-game error code. Only the current
+		   message box identifies one. */
+		if (parent->child != message && code != _error_network_server_shut_down && code != _error_network_connection_lost)
+			return FALSE;
+		/* (only 240 units of the padded panel are visible) */
+		footer.x0 += parent->child->horizontal_offset - widget->horizontal_offset;
+		footer.x1 = footer.x0 + 240;
+		footer.y1 -= 2;
+		if (!menu_error_prompt(footer, parent->child == message))
+			return FALSE;
+		ui_widget_port_button_target(widget, &footer, BUTTON_A);
+		return TRUE;
+	}
+	if (menu_option_label(widget, bounds))
+		return TRUE;
 	if (parent->focused_child == widget && (!strcmp(parent->name, "profile_edit_select_list") ||
 		!strcmp(parent->name, "multiplayer_type_select_list")) && pc_menu_tag(widget->definition_tag_index))
 	{
@@ -10092,6 +10402,7 @@ static void lobby_draw(struct widget_instance *surface, rectangle2d const *bound
 		view.host_machine = view.host ? view.local_machine :
 			view.dedicated ? NONE : network_chat_lobby_host_machine();
 		view.local_players = lobby_local_player_count();
+		view.split_screen = network_game_is_splitscreen_local();
 		view.seconds = network_game_client_get_seconds_to_game_start(global_network_game_client_get());
 	}
 	view.game = game;
@@ -10155,6 +10466,7 @@ static struct
 
 static void map_vote_begin(struct network_map_vote_status const *status)
 {
+	menu_map_previews_dispose(MENU_PREVIEW_VOTE);
 	map_vote_screen.opened_round = status->round;
 	map_vote_screen.session = status->session;
 	map_vote_screen.showing_winner = FALSE;
@@ -10272,6 +10584,8 @@ static void map_vote_update(struct widget_instance *list)
 
 	if (heard && map_vote_new(status))
 		map_vote_begin(status);
+	if (heard && !map_vote_screen.closing)
+		menu_map_vote_previews_update(status);
 	if (heard && status->winner != NONE && !map_vote_screen.showing_winner)
 	{
 		map_vote_screen.showing_winner = TRUE;
@@ -10802,7 +11116,7 @@ static void join4_update(struct widget_instance *widget)
 	preview_direct_update();
 	join4_keyboard();
 	if (key)
-		key->visible = menu_join_controller(0) == NONE;
+		key->visible = menu_join_controller(0) == NONE && !menu_xbox_prompts();
 	text_set(named(screen, "join4_hint", 0), system_milliseconds() < join4.notice_until ? join4.notice : L"");
 }
 
@@ -11040,7 +11354,10 @@ static struct gametype_option const gametype_options[] =
 	/* (and the text chat: port/linux/game/network_chat.c) */
 	{ "text_chat_spinner", _option_setting, 0, 0, 3, { 0 }, "network.text_chat", { "on", "links", "off" } },
 	{ "aim_assist_spinner", _option_setting, 0, 0, 2, { 0 }, "network.block_mouse_aim_assist", { "false", "true" } },
+	/* (whether the players may have the kill feed: network_host_policy.c) */
+	{ "kill_feed_spinner", _option_setting, 0, 0, 2, { 0 }, "network.kill_feed", { "true", "false" } },
 	/* (the shield effects every machine draws: network_host_policy.c) */
+	{ "shield_look_spinner", _option_setting, 0, 0, 2, { 0 }, "network.allow_shield_look", { "false", "true" } },
 	{ "shield_effects_spinner", _option_setting, 0, 0, 7, { 0 }, "network.shield_effects",
 		{ "stock", "glow", "light_show", "overshield", "glow_overshield", "light_show_overshield", "players" } },
 	/* co-op's options (Server Setup's CO-OP OPTIONS: tools/port_settings.py's
@@ -11203,6 +11520,8 @@ static void gametype_options_each(struct widget_instance *list, boolean save)
 	{
 		struct widget_instance *spinner;
 
+		if (!strcmp(row->name, "op_shield_effects"))
+			visible_set(row, gametype_edit.setup);
 		for (spinner = row->child; spinner; spinner = spinner->next)
 		{
 			/* (a spinner: its label's name, cut to 31 characters, can be
@@ -11718,6 +12037,8 @@ static void gametype_option_help(struct widget_instance *list)
 		{
 			if (spinner)
 				description->parameters.text_box.string_list_index = (short)(index + spinner->parameters.list.selected_index);
+			else if (!strcmp(row->name, "op_shield_effects"))
+				description->parameters.text_box.string_list_index = index;
 			return;
 		}
 		if (spinner)
@@ -11772,7 +12093,7 @@ struct widget_instance *pc_menu_gametype_editor_draw(struct widget_instance *lis
 	struct map_selection_view view;
 	struct game_variant *variant;
 	boolean hub, rules;
-	short count = 0, i, length;
+	short count = 0, i, length, capacity;
 
 	if (!gametype_editor_page(list) || !(variant = edit_variant()))
 		return NULL;
@@ -11796,10 +12117,11 @@ struct widget_instance *pc_menu_gametype_editor_draw(struct widget_instance *lis
 	hub = !strcmp(list->name, "edit_playlist_select_list");
 	rules = !strcmp(list->name, "gametype_select_list");
 	gametype_edit.selected = MIN(gametype_edit.selected, count - 1);
-	gametype_edit.first = map_kind_scroll(gametype_edit.first, gametype_edit.selected, count);
+	capacity = menu_xbox_selection() ? NUMBEROF(view.names) : menu_map_selection_rows();
+	gametype_edit.first = selection_first_visible(gametype_edit.first, gametype_edit.selected, count, capacity);
 	memset(&view, 0, sizeof(view));
 	view.gametype = view.editor = TRUE;
-	view.count = MIN(count - gametype_edit.first, menu_map_selection_rows());
+	view.count = MIN(count - gametype_edit.first, capacity);
 	view.selected = gametype_edit.selected - gametype_edit.first;
 	for (i = 0; i < view.count; i++)
 	{
@@ -12694,6 +13016,10 @@ boolean pc_menu_event_function_invoke(
 		}
 		else if (!strcmp(name, "profile set edit begin"))
 		{
+			/* (Xbox settings start by choosing whose profile to edit) */
+			if (menu_xbox_selection() && !strcmp(widget->name, "main_menu_item_settings"))
+				return ui_widget_port_open(widget, "pc\\main_menu\\settings_select\\player_setup\\profile_to_edit_screen",
+					widget_deleted);
 			return profile_edit_begin(widget, event, widget_deleted);
 		}
 		else if (!strcmp(name, "new campaign decision"))
@@ -13007,6 +13333,14 @@ boolean pc_menu_event_function_invoke(
 		{
 			settings_each(screen_of(widget), setting_keep);
 		}
+		else if (!strcmp(name, "port community download"))
+			map_share_community_action(COMMUNITY_JOIN_DOWNLOAD);
+		else if (!strcmp(name, "port community host"))
+			map_share_community_action(COMMUNITY_JOIN_HOST);
+		else if (!strcmp(name, "port community cancel"))
+			map_share_community_action(COMMUNITY_JOIN_CANCEL);
+		else if (!strcmp(name, "port community closed"))
+			map_share_community_closed();
 		else if (!strcmp(name, "port mods init") || !strcmp(name, "port mods close"))
 		{
 			return mods_screen_reset();
@@ -13045,7 +13379,11 @@ boolean pc_menu_event_function_invoke(
 		}
 		else if (!strcmp(name, "profile manager select"))
 		{
-			return profile_choose(controller);
+			if (!profile_choose(controller))
+				return FALSE;
+			if (!strcmp(widget->name, "profile_to_edit_list"))
+				player_ui_begin_editing_profile(player_ui_get_active_player_profile_index(0));
+			return TRUE;
 		}
 		else if (!strcmp(name, "port lobby open"))
 		{
@@ -13098,6 +13436,10 @@ boolean pc_menu_event_function_invoke(
 				ui_widget_port_dispatch_event(team, BUTTON_A, controller, widget_deleted);
 			return FALSE;
 		}
+		else if (!strcmp(name, "port map vote dispose"))
+			menu_map_previews_dispose(MENU_PREVIEW_VOTE);
+		else if (!strcmp(name, "port lobby dispose"))
+			menu_map_previews_dispose(MENU_PREVIEW_LOBBY);
 		else if (!strcmp(name, "port map vote choose"))
 		{
 			return map_vote_choose(widget);
@@ -13199,6 +13541,8 @@ boolean pc_menu_event_function_invoke(
 		}
 		else if (!strcmp(name, "request del player profile"))
 		{
+			if (menu_xbox_selection() && !strcmp(widget->name, "player_profile_manager_screen"))
+				return FALSE;
 			return profile_delete_request();
 		}
 		else if (!strcmp(name, "final del player profile"))
@@ -13402,6 +13746,7 @@ void pc_menu_game_data_function_invoke(
 	{
 		menu_style_rows_show(widget);
 		video_rows_show(widget);
+		color_depth_row_show(widget);
 		hud_button_style_row_show(widget);
 		master_servers_show(widget);
 		discord_account_show(widget);
@@ -13456,7 +13801,7 @@ void pc_menu_game_data_function_invoke(
             (widget->parameters.list.selected_index==3 && !mcc_share_game_has_workshop()))
             focus_row(widget,mcc_share_game_can_download() ? 1 : steam ? 2 : mcc_share_game_has_workshop() ? 3 : 4);
     }
-	else if (!strcmp(name, "port mods update"))
+	else if (!strcmp(name, "port mods update") && !menu_mods_community())
 		mods_update(widget);
 	else if (!strcmp(name, "color picker update"))
 		color_list_update(widget);
@@ -13631,7 +13976,7 @@ static struct widget_instance *controller_child(struct widget_instance *parent, 
 	return NULL;
 }
 
-boolean pc_menu_controller_button(struct widget_instance *screen, short button, short port, boolean *deleted)
+boolean pc_menu_controller_button(struct widget_instance *screen, short button, short port, boolean physical, boolean *deleted)
 {
 	struct widget_instance *list = screen->focused_child;
 	struct widget_instance *bar, *action;
@@ -13639,15 +13984,39 @@ boolean pc_menu_controller_button(struct widget_instance *screen, short button, 
 	*deleted = FALSE;
 	if (launchpad_is_spv3_theme_active() || menu_tags_xbox_quit_only())
 		return FALSE;
-	if (!screen->name || !pc_menu_tag(screen->definition_tag_index) || !menu_controller_navigation(port))
+	if (!screen->name || !pc_menu_tag(screen->definition_tag_index))
 		return FALSE;
+	/* Mods uses the triggers for priority and Y for details in every layout. */
+	if (button == BUTTON_X && (menu_xbox_selection() || (physical && menu_controller_navigation(port))) &&
+		pc_menu_mods_active(screen))
+	{
+		bar = controller_child(list, "button_bar");
+		action = controller_child(bar, "button_ok");
+		return action && ui_widget_port_dispatch_event(action, BUTTON_A, port, deleted);
+	}
+	/* (Tab and Delete post Y and X without a physical pad. Enter
+	and mouse clicks still go to the focused item) */
+	if (!physical || !menu_controller_navigation(port))
+	{
+		if (!menu_xbox_selection() || (button != BUTTON_X && button != BUTTON_Y) || text_field_editing(NULL))
+			return FALSE;
+		/* (the playlist handles Delete itself but needs Y for Create New
+		even when the extra controller shortcuts are off) */
+		if (list && list->name && !strcmp(list->name, "playlist_select_list"))
+		{
+			if (button == BUTTON_X)
+				return FALSE;
+		}
+		else if (physical)
+			return FALSE;
+	}
 	if (button == BUTTON_X || button == BUTTON_Y)
 	{
 		struct widget_instance *manager = !strcmp(screen->name, "player_profile_manager") ? list : screen;
 
 		/* (the PC menu expects X for Delete and Y for Create New.
 		Only physical presses need swapping.) */
-		if (manager && manager->name && !strcmp(manager->name, "player_profile_manager_screen"))
+		if (!menu_xbox_selection() && manager && manager->name && !strcmp(manager->name, "player_profile_manager_screen"))
 		{
 			if (manager->visible && !manager->disabled)
 				ui_widget_port_dispatch_event(manager, button == BUTTON_X ? BUTTON_Y : BUTTON_X, port, deleted);
@@ -13674,13 +14043,12 @@ boolean pc_menu_controller_button(struct widget_instance *screen, short button, 
 			{
 				/* (never let Create New fall through to the original X binding for Delete) */
 				bar = controller_child(list, "playlist_button_bar");
-				action = controller_child(bar, button == BUTTON_X ? "playlist_button_new" : "playlist_button_delete");
+				action = controller_child(bar, button == (menu_xbox_selection() ? BUTTON_Y : BUTTON_X) ?
+					"playlist_button_new" : "playlist_button_delete");
 				if (action)
 					ui_widget_port_dispatch_event(action, BUTTON_A, port, deleted);
 				return TRUE;
 			}
-			if (!strcmp(list->name, "mods_list"))
-				return mods_move(row, button == BUTTON_X ? 1 : -1);
 		}
 		/* (Back can have focus and the delete dialogs truncate both button names.
 		The common caption index identifies OK.) */
@@ -13718,6 +14086,16 @@ boolean pc_menu_controller_button(struct widget_instance *screen, short button, 
 /* Y opens Game Setup for hosts and Add Player for clients */
 static short controller_prompt_button(char const *bar, char const *name, wchar_t const *caption)
 {
+	if (menu_xbox_selection())
+	{
+		if (!strcmp(name, "map_vote_button_lobby"))
+			return BUTTON_B;
+		if (!strcmp(name, "load_level_select_button_delete"))
+			return BUTTON_X;
+		if (!strcmp(name, "direct_ip_button_join") || !strcmp(name, "join_game_button_join") ||
+			!wcscmp(caption, L"JOIN GAME") || !wcscmp(caption, L"CONNECT"))
+			return BUTTON_A;
+	}
 	if (!strcmp(name, "profile_manager_button_new") || !strcmp(name, "playlist_button_new") ||
 		!strcmp(name, "button_down") || (!strcmp(name, "button_ok") && !wcscmp(caption, L"START GAME")))
 		return BUTTON_X;
@@ -13753,6 +14131,9 @@ static boolean controller_caption(rectangle2d bounds, short button, short port, 
 	rectangle2d icon;
 	pixel32 color;
 
+	if (menu_xbox_prompts())
+		return menu_xbox_prompt(bounds, button, port, caption, focused, alpha, MENU_PANEL_CENTER);
+
 	width = menu_panel_width(caption, FALSE, 1.0f);
 	width = MIN(width, bounds.x1 - bounds.x0 - 23);
 	middle = (bounds.y0 + bounds.y1) / 2;
@@ -13785,14 +14166,21 @@ boolean menu_controller_caption(rectangle2d bounds, short button, short port, wc
 static void join4_footer(struct widget_instance *widget, rectangle2d const *bounds)
 {
 	short port = menu_join_controller(0);
+	boolean back_first = menu_xbox_prompts();
 	rectangle2d button;
 
 	if (port == NONE)
-		return;
+	{
+		if (!back_first)
+			return;
+		port = 0;
+	}
 	set_rectangle2d(&button, bounds->x1 + 5, bounds->y0 - 5, bounds->x1 + 133, bounds->y0 + 19);
+	if (back_first)
+		offset_rectangle2d(&button, 130, 0);
 	if (menu_controller_caption(button, BUTTON_A, port, L"SELECT", FALSE, 1.0f))
 		ui_widget_port_button_target(widget, &button, BUTTON_A);
-	offset_rectangle2d(&button, 130, 0);
+	offset_rectangle2d(&button, back_first ? -130 : 130, 0);
 	if (menu_controller_caption(button, BUTTON_B, port, L"BACK", FALSE, 1.0f))
 		ui_widget_port_button_target(widget, &button, BUTTON_B);
 }
@@ -13805,10 +14193,25 @@ boolean pc_menu_controller_prompt(struct widget_instance *widget, rectangle2d bo
 	struct widget_instance *other;
 	rectangle2d bar;
 	wchar_t const *caption;
+	boolean xbox_style = menu_xbox_prompts();
 
 	if (launchpad_is_spv3_theme_active() || menu_tags_xbox_quit_only())
 		return FALSE;
-	if (!widget->name || !widget->parent || !widget->parent->name || !menu_controller_navigation(port) ||
+	if (xbox_style && (button = xbox_selection_prompt_bounds(widget, &bounds)) != NONE)
+	{
+		boolean color = !strcmp(widget->parent->name, "color_select_button_bar");
+
+		if (button == BUTTON_A)
+			caption = color ? L"ACCEPT" : L"SELECT";
+		else if (button == BUTTON_B)
+			caption = color ? L"CANCEL" : L"BACK";
+		else
+			caption = button == BUTTON_Y ? L"CREATE NEW" : L"DELETE";
+		focused = focused && widget->parent->parent->focused_child == widget->parent;
+		return menu_xbox_prompt(bounds, button, port, caption, focused, alpha, MENU_PANEL_LEFT);
+	}
+	if (!widget->name || !widget->parent || !widget->parent->name ||
+		(!xbox_style && !menu_controller_navigation(port)) ||
 		!pc_menu_tag(widget->definition_tag_index))
 		return FALSE;
 	if (widget->parameters.text_box.string_list_index != NONE)
@@ -13817,6 +14220,16 @@ boolean pc_menu_controller_prompt(struct widget_instance *widget, rectangle2d bo
 	if (!caption || caption == (wchar_t *)-1 || !*caption)
 		return FALSE;
 	button = controller_prompt_button(widget->parent->name, widget->name, caption);
+	if (xbox_style)
+	{
+		/* (the bar remembers its last item while the list has focus) */
+		struct widget_instance *list = widget->parent->parent;
+
+		if (list && list->type == 3 && list->focused_child != widget->parent)
+			focused = FALSE;
+		if (button == NONE && focused)
+			button = BUTTON_A;
+	}
 	if (button == NONE)
 		return FALSE;
 	if (!strcmp(widget->name, "lobby_button_start"))
@@ -13826,8 +14239,8 @@ boolean pc_menu_controller_prompt(struct widget_instance *widget, rectangle2d bo
 	if (bar.y1 - bar.y0 == 20)
 		bounds.y1 -= 2;
 	/* (Back can precede OK in the child list regardless of its position) */
-	if (button == BUTTON_A || button == BUTTON_B || !strcmp(widget->name, "preview_button_add") ||
-		!strcmp(widget->name, "lobby_button_add"))
+	if (!xbox_style && (button == BUTTON_A || button == BUTTON_B || !strcmp(widget->name, "preview_button_add") ||
+		!strcmp(widget->name, "lobby_button_add")))
 	{
 		for (other = widget->parent->child; other; other = other->next)
 		{

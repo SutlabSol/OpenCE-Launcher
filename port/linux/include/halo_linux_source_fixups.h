@@ -10,6 +10,9 @@ The port's functions that the game's sources call, declared for them.
 /* port: port/linux/game/modern_shadows.c */
 #include "modern_shadows.h"
 
+/* port: port/linux/game/network_objects.c */
+void network_objects_preserve_scenery_permutations(short scenery_index, long object_index);
+
 /* Discard measured listener motion at camera cuts and lifecycle boundaries
 (source/sound/sound_manager.c). NONE resets every local listener. */
 void sound_listener_motion_reset(short local_player_index);
@@ -142,6 +145,8 @@ void halo_vertex_shader_lighting(unsigned long handle);
 /* display.anti_aliasing's pass over a window's 3D view, before the HUD and
 menus (source/render/render.c): the window's bounds on the screen */
 void halo_screen_anti_alias(short x0, short y0, short x1, short y1);
+void halo_surface_bloom_lightmap(int sand);
+void halo_surface_bloom_end(void);
 int halo_screen_bloom_active(void);
 void halo_screen_bloom(short x0, short y0, short x1, short y1);
 /* display.hdr's tone mapping of a window's 3D view, before its

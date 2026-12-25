@@ -30,18 +30,18 @@ Windows, Android and web browsers.
 
 ## Getting started
 
-## OpenCE Launcher (`spv3.4` branch — `v3.6.1`)
+## OpenCE Launcher (`spv3.4` branch — `v3.6.2`)
 
-> **Beta / WIP**: Active development build integrating SPV3.4 + Yelo features atop OpenCE `main` (`7cacd085` / `1.1.0a`).
+> **Beta / WIP**: Active development build integrating SPV3.4 + Yelo features atop OpenCE `main` (`782de2ec` / `1.1.1+`).
 
-**OpenCE Launcher `v3.6.1`** restyles the Launchpad update banner to match the `CONTENT SETUP` Overpass-900 navy/blue pill at a smaller fitted size, adds bottom-left `UPDATE AVAILABLE` corner stickers on the OpenCE and SPV3.4 cards (`badge_update_0`/`badge_update_1`, sticky OpenCE updater status via `updater_is_available()`), and keeps both the in-game XML Launchpad and pre-engine SDL Launchpad in sync — building on `v3.6.0` (generic, Ed25519-signed incremental **SPV3.4 Content Auto-Updater** backed by GitHub Releases, `spv3_content_update.{c,h}`, `tools/spv3_manifest.py`, configurable via `spv3.content_repo` / `spv3.content_pubkey` / `spv3.content_auto_check`, disabled until both repo and pinned key are set), `v3.5.6` (fork-only bug sweep, leak fixes, bounds hardening, and cleanup), `v3.5.5` (OpenCE `main @ 7cacd085` / `1.1.0a` sync with PC controller navigation & virtual keyboard isolated to OpenCE mode), `v3.5.4` (SSR water reflection slices & scenery ground contact stability), `v3.5.3` (Lumoria visor/terminals, Thermal ironbow LUT, G-channel SSR masking, rain droplets, solid armor ability icons, campaign skulls checkmarks, and SPV3 `"CO-OP OPTIONS"` removal), `v3.5.2`, `v3.5.1`, and `v3.5.0` (OpenCE 1.1.0 `f723d523` merge), plus `v3.4.17`–`v3.4.7`, while keeping Original Xbox and stock OpenCE modes isolated:
+**OpenCE Launcher `v3.6.2`** merges upstream OpenCE `main @ 782de2ec` (`1.1.1` / `build-688` + post-1.1.1 fixes: Community Map Browser, Custom Edition map auto-discovery & subfolders, Xbox 3-card PC layout, Surface Bloom, Enhanced Shield Look, offline split-screen, and co-op scoreboard/vehicle/trigger fixes) — building on `v3.6.1` (Launchpad update banner & corner stickers), `v3.6.0` (generic, Ed25519-signed incremental **SPV3.4 Content Auto-Updater** backed by GitHub Releases, `spv3_content_update.{c,h}`, `tools/spv3_manifest.py`, configurable via `spv3.content_repo` / `spv3.content_pubkey` / `spv3.content_auto_check`, disabled until both repo and pinned key are set), `v3.5.6` (fork-only bug sweep, leak fixes, bounds hardening, and cleanup), `v3.5.5` (OpenCE `main @ 7cacd085` / `1.1.0a` sync with PC controller navigation & virtual keyboard isolated to OpenCE mode), `v3.5.4` (SSR water reflection slices & scenery ground contact stability), `v3.5.3` (Lumoria visor/terminals, Thermal ironbow LUT, G-channel SSR masking, rain droplets, solid armor ability icons, campaign skulls checkmarks, and SPV3 `"CO-OP OPTIONS"` removal), `v3.5.2`, `v3.5.1`, and `v3.5.0` (OpenCE 1.1.0 `f723d523` merge), plus `v3.4.17`–`v3.4.7`, while keeping Original Xbox and stock OpenCE modes isolated:
 
 - **Unified Launchpad & SPV3.4 Installer:** Choose between **Original Xbox**, **OpenCE**, and **Halo SPV3.4** at startup — even before any `.map` files are installed — with built-in `.iso`/`.xiso` extraction, direct `.zip`/existing-folder SPV3.4 linking into `spv34_maps/`, ZIP64/deflate-bomb hardening, and clean Launchpad source cache resets.
 - **Dedicated SPV3.4 XML Menus & QType Typography:** Renders SPV3 typography with runtime `QTypePro-CondBook.ttf` vector fonts and dedicated `port/assets/menus/spv3/` XML screens (`lobby`, `server_settings`, `mp_map_select`, `difficulty_select`, `quit_select`) without altering OpenCE 1.1.0 or Original Xbox menus.
 - **SHB High-Res HUD, Visor & Cross-Platform GLSL Effects:** Supports SPV3 high-res SHB HUD schematics, restored weapon pickup icons/prompts, 13-bitmap HudV5 Visor overlay, **DOOM Mode** (`doom.bin`), **Photo Mode** (`photo.bin`), 6 **SPV3 Quality Presets**, Volumetrics, Screen-Space Reflections (SSR), Adaptive HDR, MXAO, DoF, Motion Blur, Lens Flare/Dirt, CAS Sharpening, Film Grain, Debanding, Colorblind Daltonization, and VISR/Thermal/Reflex/Sprint post-processing.
 - **Canonical 19-Rig Ragdoll Physics, World Physics & `[transform_fix]`:** Simulates canonical SPV3 body weights across 19 rigs alongside loose scenery props, swaying flora/plants, detonation wakeups, strict C89/NaN-safe solvers, checkpoint/save-state resets, and OpenSauce unit-transform guards.
 - **Native OpenSauce (`.yelo`), Dual Lua 5.4.9 & SPV3.4 Co-op/Firefight:** Runs prefix-free `.yelo` and SPV3.4 maps with 64 MiB tag caching, OpenSauce HS globals/functions, sandboxed Chimera (`ce_lua_vmem`) & `opence.*` Lua 5.4.9 scripts, and synced SPV3.4 Co-op Campaign + Firefight.
-- **Full OpenCE 1.1.0 Parity in Xbox & OpenCE Modes:** Includes Network Protocol 46 (43/44/45/46 crossplay), redesigned Lobby & Filmstrip Map Selection, Headhunter, Mod `.hires.png` HUD, Faster Shadows 3, and Discord Rich Presence.
+- **Full OpenCE 1.1.1 Parity in Xbox & OpenCE Modes:** Includes Community Map Browser, CE map auto-discovery & subfolders, Xbox 3-card PC layout, Surface Bloom, Enhanced Shield Look, offline 1–4 player split-screen, Network Protocol 46 (43/44/45/46 crossplay), redesigned Lobby & Filmstrip Map Selection, Headhunter, Mod `.hires.png` HUD, Faster Shadows 3, and Discord Rich Presence.
 - **Automatic Launcher Update Notices:** Official CI builds check `SutlabSol/OpenCE-Launcher` at launch and prompt users to download and apply updates when a newer build is published.
 
 1. Download a [**release build**](https://github.com/SutlabSol/OpenCE-Launcher/releases) for your platform.
@@ -148,7 +148,9 @@ Campaign Missions is on by default and uses the package's metadata for mission o
 
 ## Custom Edition maps
 
-Copy your Custom Edition maps into `custom_maps`, together with `bitmaps.map`, `sounds.map` and `loc.map` from either your Custom Edition or MCC (halo1/maps/custom_edition) installation. Select them under **Custom Singleplayer** or **Custom Multiplayer**.
+Put maps directly in `custom_maps` or group them one folder deep, such as `custom_maps/Friday Night/icefields.map`. Choose **Custom Edition** in the map list, open a folder to see its maps and press Back to return to the list.
+
+Keep `bitmaps.map`, `sounds.map` and `loc.map` together at the top of `custom_maps` if you supply them yourself. Windows and Linux can also [find the shared files](docs/custom_edition_caches.md) in a Custom Edition or MCC installation.
 
 The Gearbox multiplayer maps, such as Ice Fields and Death Island, can also be copied from your Custom Edition installation. They are not bundled with OpenCE. Maps that require OpenSauce are unsupported.
 
@@ -210,6 +212,7 @@ Settings include display and frame-rate options, FOV, smooth motion, controller 
 | RESOLUTION SCALING | Draw at the window's resolution, or at the Xbox's 640x480 and scale it up | Native resolution |
 | V-SYNC, FRAME RATE LIMIT | Wait for the display, or run free up to a frame cap; works with G-Sync and FreeSync | V-sync on |
 | SMOOTH MOTION | A frame for every refresh of the display (60, 120, 240 Hz and more), blended between the game's 30 ticks a second | On |
+| DITHERING | Hides the steps in skies, fog and glows in a fine grain, on any display (Windows and Linux; under Graphics > Screen Effects) | Off |
 | INSTANT AIM | In first person, the view turns the frame the mouse moves, not up to two ticks later | On |
 | MAIN MENU | Custom Edition's menus, or the original Xbox menus (no server browser, internet play or these settings there; Y or Tab on the Xbox main menu switches back) | PC |
 | FOV, VIEWMODEL FOV | Field of view of the view and of the weapon and hands, from 80 to 150 degrees | Stock |
@@ -222,7 +225,6 @@ Settings include display and frame-rate options, FOV, smooth motion, controller 
 | TEXTURE FILTERING | Anisotropic filtering, from 2 to 16 - provides sharper floors, walls and terrain at an angle | Off, as on the Xbox |
 | PER-PIXEL LIGHTING | Lights models for each pixel, without the facets of the Xbox's per-vertex lighting | Off |
 | MODEL DETAIL | Keep more model detail at a distance at high resolutions, or always the most detailed | Stock |
-| HDR, HDR DISPLAY | Keeps explosions, plasma and the sun's glare past white and tone maps them; on an HDR monitor, shows them brighter than white | Off |
 | HIGH-RES HUD, HIGH-RES TEXT | The HUD from hand-drawn redraws at 8x the size, and text in the Overpass font, sharp at any resolution | On |
 
 **Dynamic lighting and dynamic shadows**
@@ -241,19 +243,20 @@ Settings include display and frame-rate options, FOV, smooth motion, controller 
 | LEGS | See your own legs when you look down in first person | Off |
 | ARM SHIELDS | The energy shield's flare on your first-person arms too | Off |
 | SHIELD GLOW, GLOW INTENSITY | Energy shields light up what is around them as they flare | Off |
-| SHIELD COLOR | Your own shield in a multiplayer armor color, as your machine draws it | Default |
+| SHIELD LOOK | Enhanced adds electrical arcs and a recharge flare to stock player shields | Classic |
 | OVERSHIELD | The overshield's own color, rising up the body as it charges | Off |
 | PASSENGER THIRD PERSON | Third-person view for Warthog and Scorpion passengers (Campaign-only) | Off |
 
 ## Mods
 
-Loose-tag mods go in `mods` and can be enabled or reordered from the menu. They apply to Xbox and Custom Edition maps; MCC packages use their own authored resources. 
+Open **Mods** in the PC menus. Switch tabs with Q and E, the controller bumpers or a click or tap. Your selection and unsaved changes carry over when you switch.
 
-Each mod is a folder of Halo PC tag files, as the Halo Editing Kit and Invader make them, with a `mod.toml` describing it. Every mod in the folder is on by default. 
+- [**Installed Mods**](docs/mods.md#the-mods-menu) lets you turn mods on or off and change their order. The top mod takes priority. New mods start enabled. Open **Conflict** to check an incompatibility before turning a mod on.
+- [**Community Maps**](docs/mods.md#community-maps) refreshes all sources when you open it by default. Choose **Filters > Catalogue > Offline** and **OK** to search installed Custom Edition maps and cached listings offline. OpenCE checks each download against the signed catalogue before installing it.
 
-Mods in the main menu turns them on and off and sets their order. Think of it like a resource pack list, the mod at the top plays over the ones below it. The game also refuses mods that say they cannot be played together.
+Put each [mod](docs/mods.md#a-mods-folder) in its own folder under `mods` with a `mod.toml`, a `tags` folder of Halo PC tag files and an optional PNG, JPEG or BMP preview. Mods apply to Xbox and Custom Edition maps. MCC packages use their own resources.
 
-See the [mod guide](docs/mods.md).
+Downloads go into `custom_maps/Community Maps` by default. You can choose a different folder before confirming. [**Manage > Remove**](docs/mods.md#removing-a-map) removes one verified download and leaves the other maps in place. Supply your own [Custom Edition shared files](docs/custom_edition_caches.md).
 
 ## Building and contributing
 
