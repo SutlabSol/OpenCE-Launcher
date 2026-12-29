@@ -482,6 +482,7 @@ void menu_panel_map_glyph(rectangle2d bounds, int format, pixel32 color, boolean
 	case P2P_MAP_XBOX: label = L"XBX"; tint = 0x95EB81; break;
 	case P2P_MAP_MCC: label = L"MCC"; tint = 0x89DFFF; break;
 	case P2P_MAP_CE: label = L"CE"; tint = 0x64AAFF; break;
+	case MENU_MAP_GLYPH_YELO: label = L"YLO"; tint = 0xFFD470; break;
 	default:
 		label = L"?";
 		tint = thumbnail ? 0xC0C9D4 : 0xA0ADBD;

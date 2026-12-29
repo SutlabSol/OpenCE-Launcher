@@ -34,8 +34,8 @@ def navigation(fault=None):
         function(drawing, "menu_map_selection_tab"), function(menu, "selection_first_visible"),
         function(drawing, "menu_player_selection_rows"), function(drawing, "menu_player_selection_bounds"),
         *(function(menu, name) for name in (
-            "descendant", "named", "focused_row", "gametype_edit_profile", "focus_row", "visible_set", "map_kind_rows_update", "sibling_index", "menu_style_rows_show", "map_kind_tab", "map_kind_scroll", "map_kind_mcc",
-            "map_kind_focus", "mcc_browser_focus", "gametype_profile_list", "gametype_selection_screen", "gametype_selection_change",
+            "descendant", "named", "focused_row", "gametype_edit_profile", "focus_row", "visible_set", "map_kind_rows_update", "sibling_index", "menu_style_rows_show", "map_kind_tab", "map_kind_scroll", "map_kind_mcc", "map_kind_yelo",
+            "map_kind_focus", "mcc_browser_focus", "yelo_browser_focus", "gametype_profile_list", "gametype_selection_screen", "gametype_selection_change",
             "pc_menu_map_selection_active", "map_selection_difficulty",
             "profile_item_count", "player_selection_screen", "xbox_card_screen", "xbox_selection_prompt_bounds", "pc_menu_map_selection_hit_bounds", "map_kind_first",
             "custom_browser", "custom_solo_focus", "map_kind_display_index", "map_selection_list", "map_selection_change", "map_selection_move", "pc_menu_map_selection_scroll",

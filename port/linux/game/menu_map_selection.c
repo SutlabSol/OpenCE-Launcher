@@ -96,7 +96,7 @@ void menu_map_selection_bounds(boolean single_header, boolean difficulty, short 
 
 void menu_map_selection_tab(boolean gametype, boolean category, short tab, rectangle2d *bounds)
 {
-	static short const format_edges[] = { -175, -144, -72, 72, 144, 175 };
+	static short const format_edges[] = { -184, -156, -96, 44, 100, 156, 184 };
 	static short const category_edges[] = { -175, -144, 0, 144, 175 };
 	static short const bank_edges[] = { -175, -144, -48, 48, 144, 175 };
 	short const *edges = gametype ? bank_edges : category ? category_edges : format_edges;
@@ -105,7 +105,7 @@ void menu_map_selection_tab(boolean gametype, boolean category, short tab, recta
 
 	if (menu_xbox_selection())
 	{
-		static short const sources[] = { 284, 314, 356, 482, 519, 549 };
+		static short const sources[] = { 272, 300, 346, 474, 516, 566, 594 };
 		static short const types[] = { 74, 104, 189, 304, 334 };
 
 		if (gametype)
@@ -132,11 +132,12 @@ void menu_map_selection_tab(boolean gametype, boolean category, short tab, recta
 
 static void selection_tabs(struct map_selection_view const *view, point2d offset, boolean category)
 {
-	static wchar_t const *const formats[] = { L"XBOX", L"CUSTOM EDITION", L"MCC" };
+	static wchar_t const *const formats[] = { L"XBOX", L"CUSTOM EDITION", L"MCC", L"YELO" };
 	static wchar_t const *const banks[] = { L"STANDARD", L"OPENCE", L"CUSTOM" };
 	static wchar_t const *const categories[] = { L"CAMPAIGN", L"MULTIPLAYER" };
-	short count = category ? NUMBEROF(categories) : NUMBEROF(formats);
-	short selected = view->gametype ? view->bank : category ? !view->campaign : view->format - P2P_MAP_XBOX;
+	short count = view->gametype ? NUMBEROF(banks) : category ? NUMBEROF(categories) : NUMBEROF(formats);
+	short selected = view->gametype ? view->bank : category ? !view->campaign :
+		view->yelo ? 3 : view->format - P2P_MAP_XBOX;
 	short tab;
 
 	for (tab = -1; tab <= count; tab++)
@@ -207,7 +208,7 @@ static void selection_picture(struct map_selection_view const *view, short index
 	else
 		menu_map_thumbnail(NULL, &box, style, join_top, join_bottom);
 	if (!view->solo && !view->gametype)
-		menu_panel_map_glyph(box, view->format, SELECTION_BLUE, TRUE);
+		menu_panel_map_glyph(box, view->yelo ? MENU_MAP_GLYPH_YELO : view->format, SELECTION_BLUE, TRUE);
 }
 
 /* the stock strings wrap mid-word. Only the player count and vehicle support start paragraphs */

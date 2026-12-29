@@ -1147,7 +1147,7 @@ static short map_kind_tab(short kind, boolean category, short tab)
 	if (category)
 		mode = tab < 0 || tab >= 2 ? 1 - mode : tab;
 	else
-		format = tab < 0 ? (format + 2) % 3 : tab >= 3 ? (format + 1) % 3 : tab;
+		format = tab < 0 ? (format + 3) % 4 : tab >= 4 ? (format + 1) % 4 : tab;
 	return 2 * format + mode;
 }
 
@@ -4918,7 +4918,8 @@ boolean pc_menu_map_selection_active(struct widget_instance *screen)
 
 static boolean map_selection_difficulty(boolean solo)
 {
-	return !solo && (map_kind_mcc(map_list.kind) ? mcc_host_list.step : map_list.step) == MAP_STEP_DIFFICULTIES;
+	return !solo && (map_kind_mcc(map_list.kind) ? mcc_host_list.step :
+		map_kind_yelo(map_list.kind) ? yelo_host_list.step : map_list.step) == MAP_STEP_DIFFICULTIES;
 }
 
 static boolean player_selection_screen(struct widget_instance *screen)
@@ -5022,6 +5023,13 @@ static boolean map_selection_change(struct widget_instance *screen, boolean cate
 			mcc_map_browser_open(&mcc_solo_browser, TRUE);
 			mcc_browser_focus(list, &mcc_solo_browser, &mcc_solo_list.first, &mcc_solo_list.chosen);
 		}
+		else if (map_kind_yelo(kind))
+		{
+			yelo_solo_list.campaign = TRUE;
+			yelo_map_browser_open(&yelo_solo_browsers[TRUE], TRUE);
+			yelo_browser_focus(list, &yelo_solo_browsers[TRUE],
+				&yelo_solo_list.first, &yelo_solo_list.chosen);
+		}
 		else if (kind == MAP_KIND_CUSTOM_SINGLEPLAYER)
 		{
 			custom_edition_browser_open(&custom_solo_browser, TRUE, NONE);
@@ -5047,6 +5055,14 @@ static boolean map_selection_change(struct widget_instance *screen, boolean cate
 			mcc_map_browser_open(&mcc_host_browsers[mcc_host_list.campaign], mcc_host_list.campaign);
 			mcc_browser_focus(list, &mcc_host_browsers[mcc_host_list.campaign],
 				&mcc_host_list.first, &mcc_host_list.chosen);
+		}
+		else if (map_kind_yelo(kind))
+		{
+			yelo_host_list.step = MAP_STEP_MAPS;
+			yelo_host_list.campaign = kind == MAP_KIND_YELO_SINGLEPLAYER;
+			yelo_map_browser_open(&yelo_host_browsers[yelo_host_list.campaign], yelo_host_list.campaign);
+			yelo_browser_focus(list, &yelo_host_browsers[yelo_host_list.campaign],
+				&yelo_host_list.first, &yelo_host_list.chosen);
 		}
 		else if (browser)
 		{
@@ -5096,7 +5112,7 @@ boolean pc_menu_map_selection_click(struct widget_instance *screen, short x, sho
 	categories = !gametype && strcmp(screen->name, "solo_level_select_screen");
 	for (category = 0; category <= categories; category++)
 	{
-		for (tab = -1; tab <= (category ? 2 : 3); tab++)
+		for (tab = -1; tab <= (category ? 2 : gametype ? 3 : 4); tab++)
 		{
 			rectangle2d bounds;
 
@@ -5129,10 +5145,12 @@ static boolean map_selection_move(struct widget_instance *screen, short delta, b
 	else if (solo)
 	{
 		boolean mcc = map_kind_mcc(level_list.kind);
+		boolean yelo = map_kind_yelo(level_list.kind);
 
-		first = mcc ? &mcc_solo_list.first : &level_list.first;
-		chosen = mcc ? mcc_solo_list.chosen : level_list.chosen;
-		count = mcc ? mcc_solo_browser.count : map_kind_count(level_list.kind, 0, TRUE);
+		first = mcc ? &mcc_solo_list.first : yelo ? &yelo_solo_list.first : &level_list.first;
+		chosen = mcc ? mcc_solo_list.chosen : yelo ? yelo_solo_list.chosen : level_list.chosen;
+		count = mcc ? mcc_solo_browser.count : yelo ? yelo_solo_browsers[yelo_solo_list.campaign].count :
+			map_kind_count(level_list.kind, 0, TRUE);
 	}
 	else if (map_kind_mcc(map_list.kind))
 	{
@@ -5140,6 +5158,13 @@ static boolean map_selection_move(struct widget_instance *screen, short delta, b
 		chosen = mcc_host_list.chosen;
 		count = mcc_host_list.step == MAP_STEP_DIFFICULTIES ? NUMBER_OF_GAME_DIFFICULTY_LEVELS :
 			mcc_host_browsers[mcc_host_list.campaign].count;
+	}
+	else if (map_kind_yelo(map_list.kind))
+	{
+		first = &yelo_host_list.first;
+		chosen = yelo_host_list.chosen;
+		count = yelo_host_list.step == MAP_STEP_DIFFICULTIES ? NUMBER_OF_GAME_DIFFICULTY_LEVELS :
+			yelo_host_browsers[yelo_host_list.campaign].count;
 	}
 	else
 	{
@@ -5200,7 +5225,8 @@ boolean pc_menu_map_selection_button(struct widget_instance *screen, short butto
 	{
 	case _gamepad_analog_button_white:
 	case _gamepad_analog_button_black:
-		return map_selection_change(screen, FALSE, button == _gamepad_analog_button_white ? -1 : 3);
+		return map_selection_change(screen, FALSE, button == _gamepad_analog_button_white ? -1 :
+			(gametype_selection_screen(screen) ? 3 : 4));
 	case _gamepad_analog_button_left_trigger:
 	case _gamepad_analog_button_right_trigger:
 		return map_selection_change(screen, TRUE, button == _gamepad_analog_button_left_trigger ? -1 : 2);
@@ -5223,7 +5249,8 @@ static void map_folder_title(struct map_selection_view *view)
 }
 
 static void map_selection_description(struct map_selection_view *view, short row,
-	struct custom_edition_map_browser const *custom)
+	struct custom_edition_map_browser const *custom,
+	struct yelo_map_browser const *yelo)
 {
 	wchar_t const *words = NULL;
 	short index = row == NONE ? NONE : view->pictures[row];
@@ -5260,6 +5287,23 @@ static void map_selection_description(struct map_selection_view *view, short row
 			flags = mcc_progress_menu_flags(profile, mcc_maps_level_name(index), system_milliseconds());
 			for (marker = 0; marker < NUMBEROF(view->finished); marker++)
 				view->finished[marker] = (flags & (1u << (marker + 1))) != 0;
+		}
+	}
+	else if (yelo)
+	{
+		if (row == NONE)
+			words = L"No .yelo maps found in this category.\r\nPlace .yelo files in the yelo_maps folder.";
+		else
+		{
+			short yelo_index = yelo_map_browser_index(yelo, view->first + row);
+
+			if (yelo_index == NONE)
+			{
+				map_folder_title(view);
+				words = L"Open this folder to choose a .yelo map.";
+			}
+			else
+				words = yelo_maps_description(yelo_index);
 		}
 	}
 	else if (row == NONE)
@@ -5318,6 +5362,8 @@ static void map_selection_draw_list(struct widget_instance *list, point2d offset
 	short kind = solo ? level_list.kind : map_list.kind;
 	short chosen = solo ? level_list.chosen : map_list.chosen;
 	struct custom_edition_map_browser *custom = custom_browser(kind, solo);
+	struct yelo_map_browser *yelo = map_kind_yelo(kind) ?
+		(solo ? &yelo_solo_browsers[yelo_solo_list.campaign] : &yelo_host_browsers[yelo_host_list.campaign]) : NULL;
 	boolean cards = menu_xbox_selection();
 
 	view.solo = solo;
@@ -5331,6 +5377,13 @@ static void map_selection_draw_list(struct widget_instance *list, point2d offset
 		view.browser = solo ? &mcc_solo_browser : &mcc_host_browsers[mcc_host_list.campaign];
 		view.first = solo ? mcc_solo_list.first : mcc_host_list.first;
 		chosen = solo ? mcc_solo_list.chosen : mcc_host_list.chosen;
+	}
+	else if (yelo)
+	{
+		view.yelo = TRUE;
+		view.format = P2P_MAP_CE;
+		view.first = solo ? yelo_solo_list.first : yelo_host_list.first;
+		chosen = solo ? yelo_solo_list.chosen : yelo_host_list.chosen;
 	}
 	visible_set(named(description, solo ? "replay_level_right_item" : "mp_map_right_item", 0), FALSE);
 	if (map_selection_difficulty(solo))
@@ -5349,13 +5402,19 @@ static void map_selection_draw_list(struct widget_instance *list, point2d offset
 			(entry >= NUMBER_OF_SINGLE_PLAYER_LEVELS || !campaign.levels[entry].available))
 			entry = LEVEL_UNAVAILABLE;
 		/* A folder can show its first map's preview without selecting it. */
-		if (custom && entry < custom->folder_count)
+		if (yelo)
+		{
+			short yelo_index = yelo_map_browser_index(yelo, entry);
+
+			view.pictures[row] = yelo_index == NONE ? NONE : (short)(YELO_MAPS_FIRST_DISPLAY_INDEX + yelo_index);
+		}
+		else if (custom && entry < custom->folder_count)
 			view.pictures[row] = custom_edition_maps_display_index_of(custom->campaign, custom->entries[entry]);
 		else
 			view.pictures[row] = map_kind_display_index(kind, entry, solo);
 	}
 	if (!cards || !view.count)
-		map_selection_description(&view, view.selected, custom);
+		map_selection_description(&view, view.selected, custom, yelo);
 	menu_map_selection_draw(&view, offset);
 	if (cards)
 	{
@@ -5363,7 +5422,7 @@ static void map_selection_draw_list(struct widget_instance *list, point2d offset
 		{
 			view.description[0] = view.publisher[0] = 0;
 			memset(view.finished, 0, sizeof(view.finished));
-			map_selection_description(&view, row, custom);
+			map_selection_description(&view, row, custom, yelo);
 			menu_map_card_draw(&view, row, offset);
 		}
 	}

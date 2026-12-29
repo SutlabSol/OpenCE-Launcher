@@ -1453,7 +1453,8 @@ static void *widget_build(long widget_index)
 			if (launchpad_is_spv3_theme_active())
 			{
 				if (!strcmp(source->name, "main_menu/multiplayer_type_select/multiplayer_type_select_list") &&
-					!strcmp(child_leaf, "multiplayer_type_gametypes_item"))
+					(!strcmp(child_leaf, "multiplayer_type_gametypes_item") ||
+					 !strcmp(child_leaf, "multiplayer_type_create_split_item")))
 					continue;
 				if (!strcmp(source->name, "main_menu/multiplayer_type_select/multiplayer_type_select_screen") &&
 					!strcmp(name, "main_menu/blueline"))
@@ -1496,7 +1497,7 @@ static void *widget_build(long widget_index)
 				children[lan_slot] = children[coop_slot];
 				children[coop_slot] = tmp;
 				children[lan_slot].vertical_offset = y_lan;
-				children[coop_slot].vertical_offset = y_coop;
+				children[coop_slot].vertical_offset = (short)(y_coop > y_lan + 32 ? y_lan + 32 : y_coop);
 			}
 		}
 	}

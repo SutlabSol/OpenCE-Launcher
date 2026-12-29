@@ -52,7 +52,8 @@ void menu_panel_name(rectangle2d const *bounds, wchar_t const *text, short align
 enum
 {
 	MENU_MAP_GLYPH_WIDTH = 17,
-	MENU_MAP_GLYPH_GAP = 4
+	MENU_MAP_GLYPH_GAP = 4,
+	MENU_MAP_GLYPH_YELO = 4
 };
 
 void menu_panel_map_glyph(rectangle2d bounds, int format, pixel32 color, boolean thumbnail);

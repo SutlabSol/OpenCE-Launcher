@@ -2118,6 +2118,8 @@ static void netgame_prejoin_players(
 	return;
 }
 
+extern int launchpad_is_spv3_theme_active(void);
+
 static void set_textbox_to_build_number(
 	struct widget_instance *widget)
 {
@@ -2125,6 +2127,14 @@ static void set_textbox_to_build_number(
 	   wchar_t build_number_string[0x40]). Neither PDB records the block: placing it at the top of
 	   the function is unattested. January corroborates: .bss +0x28, referenced only here. */
 	static wchar_t build_number_string[64];
+
+	if (launchpad_is_spv3_theme_active())
+	{
+		widget->visible = FALSE;
+		if (widget->parameters.text_box.text)
+			widget->parameters.text_box.text[0] = 0;
+		return;
+	}
 
 	if (!build_number_string[0])
 	{

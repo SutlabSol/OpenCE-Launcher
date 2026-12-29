@@ -45,10 +45,12 @@ static struct { struct { short count; } child_widgets; } definition;
 #define widget_instance_refocus_passthrough(widget) ((void)(widget))
 struct mcc_map_browser { short chosen, count; };
 static struct mcc_map_browser mcc_solo_browser, mcc_host_browsers[2];
+struct yelo_map_browser { short chosen, count; };
+static struct yelo_map_browser yelo_solo_browsers[2], yelo_host_browsers[2];
 static struct { short first, color; } color_list;
 static struct { short first, chosen, count; } profile_list;
 static struct { short kind, first, chosen, step; boolean hosting, campaign; }
-	level_list, map_list, mcc_solo_list, mcc_host_list;
+	level_list, map_list, mcc_solo_list, mcc_host_list, yelo_solo_list, yelo_host_list;
 
 #define pc_menu_tag(tag) TRUE
 #define CUSTOM_MAP_LIST_ROWS 9
@@ -71,6 +73,7 @@ static void gametype_bank_read(short bank)
 }
 #define ui_play_audio_feedback_sound(sound) ((void)0)
 #define mcc_map_browser_open(browser,campaign) ((void)0)
+#define yelo_map_browser_open(browser,campaign) ((void)0)
 #include "custom_edition_folders.h"
 #include <wchar.h>
 #ifdef _WIN32
@@ -100,6 +103,14 @@ static short custom_edition_maps_display_index_of(boolean campaign, short index)
 #define level_list_update(list) ((void)0)
 static boolean launchpad_is_spv3_theme_active(void) { return FALSE; }
 static boolean menu_tags_xbox_quit_only(void) { return FALSE; }
+static boolean spv3_mode_active(void) { return FALSE; }
+static short spv3_active_map_list_kind(short kind) { return kind; }
+static short spv3_maps_display_index(short kind, short entry) { (void)kind; (void)entry; return NONE; }
+boolean pc_menu_map_selection_active(struct widget_instance *screen);
+static short map_kind_first(short chosen, short count, short rows);
+static struct widget_instance *map_kind_chosen_list;
+static void (*map_kind_chosen_text)(short entry, wchar_t *text);
+static short map_kind_chosen_entry = NONE;
 
 enum { BUTTON_A, BUTTON_B, BUTTON_X, BUTTON_Y };
 static void map_difficulty_text(short difficulty, wchar_t *text) { text[0] = 0; }
@@ -167,10 +178,14 @@ static void check_navigation(char const *case_name, boolean solo)
 		CHECK(pc_menu_map_selection_click(&screen, 55, 200) && list.focused_child == &rows[2], "left arrow");
 		CHECK(pc_menu_map_selection_click(&screen, 580, 200) && list.focused_child == &rows[3], "right arrow");
 		CHECK(pc_menu_map_selection_click(&screen, 410, 54), "custom edition");
+		CHECK(pc_menu_map_selection_click(&screen, 540, 54) &&
+			(solo ? level_list.kind : map_list.kind) == (solo ? MAP_KIND_YELO_SINGLEPLAYER :
+				MAP_KIND_YELO_MULTIPLAYER), "yelo");
 		CHECK(pc_menu_map_selection_click(&screen, 145, 425) == !solo, "campaign");
 		if (!solo)
 		{
 			map_list.step = MAP_STEP_DIFFICULTIES;
+			yelo_host_list.step = MAP_STEP_DIFFICULTIES;
 			rows[3].next = &rows[4];
 			rows[4].name = "list_item_row";
 			rows[4].parent = &list;
@@ -180,6 +195,7 @@ static void check_navigation(char const *case_name, boolean solo)
 				"Legendary lost when the map page has three cards");
 			CHECK(!pc_menu_map_selection_click(&screen, 55, 200), "hidden arrow");
 			CHECK(!pc_menu_map_selection_button(&screen, _gamepad_binary_button_dpad_right), "difficulty is vertical");
+			yelo_host_list.step = MAP_STEP_MAPS;
 		}
 	}
 	CASE("back")
@@ -289,6 +305,9 @@ static void check_navigation(char const *case_name, boolean solo)
 		CHECK(!pc_menu_map_selection_button(&screen, _gamepad_binary_button_dpad_down), "blocked footer");
 		CHECK(pc_menu_map_selection_scroll(&screen, 50) && !*first && focused_row(&list) == 1, "wheel wrapped");
 		CHECK(pc_menu_map_selection_button(&screen, _gamepad_analog_button_white), "left bumper");
+		CHECK((solo ? level_list.kind : map_list.kind) == (solo ? MAP_KIND_YELO_SINGLEPLAYER :
+			MAP_KIND_YELO_MULTIPLAYER), "wrong YELO category");
+		CHECK(pc_menu_map_selection_button(&screen, _gamepad_analog_button_white), "left bumper to MCC");
 		CHECK((solo ? level_list.kind : map_list.kind) == (solo ? MAP_KIND_MCC_SINGLEPLAYER :
 			MAP_KIND_MCC_MULTIPLAYER), "wrong MCC category");
 		CHECK(pc_menu_map_selection_button(&screen, _gamepad_analog_button_right_trigger) == !solo, "trigger");
@@ -337,9 +356,10 @@ static void check_navigation(char const *case_name, boolean solo)
 
 		if (solo)
 			return;
-		for (i = MAP_KIND_SINGLEPLAYER; i <= MAP_KIND_MCC_SINGLEPLAYER; i += 2)
+		for (i = MAP_KIND_SINGLEPLAYER; i <= MAP_KIND_YELO_SINGLEPLAYER; i += 2)
 		{
-			short *step = map_kind_mcc(i) ? &mcc_host_list.step : &map_list.step;
+			short *step = map_kind_mcc(i) ? &mcc_host_list.step :
+				map_kind_yelo(i) ? &yelo_host_list.step : &map_list.step;
 
 			map_list.kind = i;
 			*step = MAP_STEP_DIFFICULTIES;
@@ -405,6 +425,9 @@ static void check_navigation(char const *case_name, boolean solo)
 		CHECK(pc_menu_map_selection_click(&screen, 209, 86), "CE label");
 		CHECK((solo ? level_list.kind : map_list.kind) == (solo ? MAP_KIND_CUSTOM_SINGLEPLAYER :
 			MAP_KIND_CUSTOM_MULTIPLAYER), "CE selection");
+		CHECK(pc_menu_map_selection_click(&screen, 338, 86), "YELO label");
+		CHECK((solo ? level_list.kind : map_list.kind) == (solo ? MAP_KIND_YELO_SINGLEPLAYER :
+			MAP_KIND_YELO_MULTIPLAYER), "YELO selection");
 		CHECK(pc_menu_map_selection_click(&screen, 128, 110) == !solo, "Campaign label");
 		CHECK(!pc_menu_map_selection_click(&screen, 480, 110), "preview changed category");
 		for (i = 1; i <= visible_rows; i++)
@@ -488,9 +511,10 @@ int main(int argc, char **argv)
 	{
 		for (kind = 0; kind < NUMBER_OF_MAP_KINDS; kind++)
 		{
-			CHECK(map_kind_tab(kind, FALSE, -1) == (kind + 4) % 6, "previous format changed category");
-			CHECK(map_kind_tab(kind, FALSE, 3) == (kind + 2) % 6, "next format changed category");
+			CHECK(map_kind_tab(kind, FALSE, -1) == (kind + 6) % 8, "previous format changed category");
+			CHECK(map_kind_tab(kind, FALSE, 4) == (kind + 2) % 8, "next format changed category");
 			CHECK(map_kind_tab(kind, FALSE, 1) == MAP_KIND_CUSTOM_SINGLEPLAYER + kind % 2, "CE tab");
+			CHECK(map_kind_tab(kind, FALSE, 3) == MAP_KIND_YELO_SINGLEPLAYER + kind % 2, "YELO tab");
 			CHECK(map_kind_tab(kind, TRUE, 1) == (kind | 1), "multiplayer tab");
 			CHECK(map_kind_tab(kind, TRUE, -1) == (kind ^ 1), "left trigger");
 			CHECK(map_kind_tab(kind, TRUE, 2) == (kind ^ 1), "right trigger");

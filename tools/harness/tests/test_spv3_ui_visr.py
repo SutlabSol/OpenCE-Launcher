@@ -287,8 +287,12 @@ def test_spv3_lumoria_thermal_ssr_rain_skulls_coop_and_version():
     assert "updater_is_available()" in function(menu_funcs_c, "launchpad_ui_update")
     assert "updater_is_available()" in read("port/linux/src/launchpad_pre.c")
 
-    # SemVer 3.6.2 synchronized across all manifests
-    assert "3.6.2" in read("README.md")
-    assert "v3.6.2" in read("port/windows/halo.rc")
-    assert "3,6,2," in read("tools/windows_build.py")
-    assert '"3.6.2"' in read("port/android/app/build.gradle")
+    # SemVer 3.6.4 synchronized across all manifests
+    assert "3.6.4" in read("README.md")
+    assert "v3.6.4" in read("port/windows/halo.rc")
+    assert "3,6,4," in read("tools/windows_build.py")
+    assert '"3.6.4"' in read("port/android/app/build.gradle")
+    menu_tags_c = read("port/linux/game/menu_tags.c")
+    assert "multiplayer_type_create_split_item" in menu_tags_c
+    ui_data_c = read("source/interface/ui_widget_game_data_input_functions.c")
+    assert "launchpad_is_spv3_theme_active()" in function(ui_data_c, "set_textbox_to_build_number")
